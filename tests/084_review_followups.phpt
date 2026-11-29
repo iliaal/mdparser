@@ -23,6 +23,21 @@ check("fenced code uses spec <pre><code class> form",
 check("githubPreLang:true/false output byte-identical",
     $withPrelang === $withoutPrelang);
 
+// Every preset renders the same fenced block. Presets are found by
+// reflection, so a new static Options factory is covered too.
+$presets = [];
+foreach ((new ReflectionClass(MdParser\Options::class))->getMethods(ReflectionMethod::IS_STATIC) as $m) {
+    if ((string) $m->getReturnType() === MdParser\Options::class && $m->getNumberOfRequiredParameters() === 0) {
+        $presets[] = $m->getName();
+    }
+}
+sort($presets);
+echo "presets: ", implode(", ", $presets), "\n";
+foreach ($presets as $preset) {
+    $html = (new MdParser\Parser(MdParser\Options::$preset()))->toHtml($fenced);
+    check("$preset preset fenced code matches the defaults", $html === $withPrelang);
+}
+
 // ---------------------------------------------------------------------
 // Empty-input contract, pinned explicitly per entry point: toHtml('')
 // is the empty string (also visible in 000_smoke), toXml('') is the
@@ -96,6 +111,10 @@ if ($mismatches) {
 --EXPECT--
 OK: fenced code uses spec <pre><code class> form
 OK: githubPreLang:true/false output byte-identical
+presets: github, permissive, strict
+OK: github preset fenced code matches the defaults
+OK: permissive preset fenced code matches the defaults
+OK: strict preset fenced code matches the defaults
 OK: toHtml('') is empty
 OK: toXml('') is bare document envelope
 OK: toAst('') is bare document node
