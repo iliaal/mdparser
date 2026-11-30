@@ -50,18 +50,18 @@ $bothBreaks = new MdParser\Parser(new MdParser\Options(hardbreaks: true, nobreak
 echo "-- hardbreaks+nobreaks --\n";
 echo $bothBreaks->toHtml("line one\nline two"), "\n";
 
-// strikethroughDoubleTilde=true: single-tilde ~x~ is no longer strike,
-// only double-tilde ~~x~~ renders as <del>
+// strikethroughDoubleTilde is accepted but inert under the md4c backend:
+// single-tilde ~x~ still renders as <del>.
 $sdt = new MdParser\Parser(new MdParser\Options(strikethroughDoubleTilde: true));
 echo "-- strikethroughDoubleTilde --\n";
 echo $sdt->toHtml("~one~ and ~~two~~"), "\n";
 
-// tablePreferStyleAttributes: emit style="text-align:..." instead of align=
+// tablePreferStyleAttributes is accepted but inert: alignment stays align=.
 $tps = new MdParser\Parser(new MdParser\Options(tablePreferStyleAttributes: true));
 echo "-- tablePreferStyleAttributes --\n";
 echo $tps->toHtml("| a | b |\n|:-:|--:|\n| 1 | 2 |\n"), "\n";
 
-// fullInfoString: surface everything after the language tag as data-meta
+// fullInfoString is accepted but inert: no data-meta attribute.
 $fis = new MdParser\Parser(new MdParser\Options(fullInfoString: true));
 echo "-- fullInfoString --\n";
 echo $fis->toHtml("```php title=x linenums\nx\n```\n"), "\n";
