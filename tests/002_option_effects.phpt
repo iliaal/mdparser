@@ -51,10 +51,17 @@ echo "-- hardbreaks+nobreaks --\n";
 echo $bothBreaks->toHtml("line one\nline two"), "\n";
 
 // strikethroughDoubleTilde is accepted but inert under the md4c backend:
-// single-tilde ~x~ still renders as <del>.
+// single-tilde ~x~ still renders as <del>, subscript still takes it for
+// <sub>, and strikethrough: false still leaves both pairs literal.
 $sdt = new MdParser\Parser(new MdParser\Options(strikethroughDoubleTilde: true));
 echo "-- strikethroughDoubleTilde --\n";
 echo $sdt->toHtml("~one~ and ~~two~~"), "\n";
+$sdtSub = new MdParser\Parser(new MdParser\Options(strikethroughDoubleTilde: true, subscript: true));
+echo "-- strikethroughDoubleTilde+subscript --\n";
+echo $sdtSub->toHtml("~one~ and ~~two~~"), "\n";
+$sdtOff = new MdParser\Parser(new MdParser\Options(strikethroughDoubleTilde: true, strikethrough: false));
+echo "-- strikethroughDoubleTilde+strikethrough=false --\n";
+echo $sdtOff->toHtml("~one~ and ~~two~~"), "\n";
 
 // tablePreferStyleAttributes is accepted but inert: alignment stays align=.
 $tps = new MdParser\Parser(new MdParser\Options(tablePreferStyleAttributes: true));
@@ -110,6 +117,12 @@ line two</p>
 
 -- strikethroughDoubleTilde --
 <p><del>one</del> and <del>two</del></p>
+
+-- strikethroughDoubleTilde+subscript --
+<p><sub>one</sub> and <del>two</del></p>
+
+-- strikethroughDoubleTilde+strikethrough=false --
+<p>~one~ and ~~two~~</p>
 
 -- tablePreferStyleAttributes --
 <table>
