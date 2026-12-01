@@ -177,7 +177,8 @@ When `false`, `[^1]` and `[^1]: ...` parse as literal text.
 ### `strikethroughDoubleTilde: bool = false`
 
 Accepted but inert. md4c's strikethrough has no single-vs-double-tilde
-toggle, so the value is ignored. Kept for API compatibility.
+toggle, so `~text~` still renders as `<del>` when this is `true`. Kept
+for API compatibility.
 
 ### `tablePreferStyleAttributes: bool = false`
 
@@ -199,7 +200,9 @@ GFM pipe tables (`| a | b |`...).
 
 ### `strikethrough: bool = true`
 
-`~~strike~~` → `<del>strike</del>`.
+`~~strike~~` → `<del>strike</del>`. A single-tilde pair, `~strike~`,
+also renders as `<del>` unless `subscript` is on, which takes single
+pairs for `<sub>`.
 
 ### `tasklist: bool = true`
 
