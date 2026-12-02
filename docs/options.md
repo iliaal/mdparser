@@ -177,8 +177,11 @@ When `false`, `[^1]` and `[^1]: ...` parse as literal text.
 ### `strikethroughDoubleTilde: bool = false`
 
 Accepted but inert. md4c's strikethrough has no single-vs-double-tilde
-toggle, so `~text~` still renders as `<del>` when this is `true`. Kept
-for API compatibility.
+toggle, so tildes render the same whether this is `true` or `false`.
+`strikethrough` and `subscript` decide: by default `~text~` renders as
+`<del>`, `subscript: true` takes it for `<sub>`, and with
+`strikethrough: false` a pair that `subscript` doesn't take stays
+literal. Kept for API compatibility.
 
 ### `tablePreferStyleAttributes: bool = false`
 
