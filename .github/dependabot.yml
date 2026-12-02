@@ -9,6 +9,10 @@ updates:
       prefix: "ci"
     cooldown:
       default-days: 7
+    groups:
+      php-windows-builder:
+        patterns:
+          - "php/php-windows-builder*"
 
   - package-ecosystem: "composer"
     directory: "/bench"
