@@ -240,10 +240,13 @@ defaults and do not apply either transform.
 When `true`, Markdown headings get an `id` attribute when their slug is
 nonempty and the collision limit has not been reached. The id has a
 `user-content-` prefix followed by a GitHub-style slug derived from the
-heading's text. Slugs lowercase ASCII, replace whitespace runs with a single
-`-`, drop other ASCII punctuation, preserve UTF-8 multibyte bytes, and dedupe
-collisions with `-1`, `-2`, ... (up to 100,000 collisions for a single base slug;
-beyond that the heading falls back to no id). Headings whose text
+heading's text. Slugs lowercase ASCII letters and keep digits and `_`. Each
+run of spaces, tabs, line breaks and `-` becomes a single `-`, with leading
+and trailing `-` dropped, so `a--b` and `a - b` both give `a-b`. Every other
+ASCII character is dropped. UTF-8 multibyte characters are kept as is, a NUL
+becomes U+FFFD, and with `validateUtf8: false` an invalid byte becomes `%xx`.
+Slugs dedupe collisions with `-1`, `-2`, ... (up to 100,000 collisions for a
+single base slug; beyond that the heading falls back to no id). Headings whose text
 slugifies to nothing (pure punctuation), and entity-only headings that
 decode to nothing, emit `<hN>` with no id rather than `id=""`. A raw
 `<hN>` block written directly in the source (only possible under
