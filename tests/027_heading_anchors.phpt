@@ -48,6 +48,17 @@ $h = $p->toHtml("# Foo, Bar -- Baz!\n");
 check("punctuation dropped, spaces collapsed",
     str_contains($h, 'id="user-content-foo-bar-baz"'));
 
+// `_` and digits kept; leading and trailing dashes trimmed
+$h = $p->toHtml("# snake_case 2\n");
+check("underscore and digits kept",
+    str_contains($h, 'id="user-content-snake_case-2"'));
+$h = $p->toHtml("# - lead\n");
+check("leading dash dropped",
+    str_contains($h, 'id="user-content-lead"'));
+$h = $p->toHtml("# trail -\n");
+check("trailing dash dropped",
+    str_contains($h, 'id="user-content-trail"'));
+
 // Soft and hard line breaks in headings separate words in the slug.
 $h = $p->toHtml("Foo\nBar\n===\n");
 check("setext softbreak contributes slug separator",
@@ -122,6 +133,9 @@ OK: dedup many duplicates reaches final suffix
 OK: formatting stripped from slug
 OK: formatting preserved in body
 OK: punctuation dropped, spaces collapsed
+OK: underscore and digits kept
+OK: leading dash dropped
+OK: trailing dash dropped
 OK: setext softbreak contributes slug separator
 OK: setext hardbreak contributes slug separator
 OK: UTF-8 multibyte preserved
