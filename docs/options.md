@@ -178,10 +178,12 @@ When `false`, `[^1]` and `[^1]: ...` parse as literal text.
 
 Accepted but inert. md4c's strikethrough has no single-vs-double-tilde
 toggle, so tildes render the same whether this is `true` or `false`.
-`strikethrough` and `subscript` decide: by default `~text~` renders as
-`<del>`, `subscript: true` takes it for `<sub>`, and with
-`strikethrough: false` a pair that `subscript` doesn't take stays
-literal. Kept for API compatibility.
+`strikethrough` and `subscript` decide. By default `~text~` renders as
+`<del>`, and with `strikethrough: false` it stays literal. With
+`subscript: true`, a single tilde can only be subscript: `~text~`
+renders as `<sub>`, and a run that can't open or close a subscript
+stays literal even with `strikethrough` on (`~one ~` stays `~one ~`).
+Kept for API compatibility.
 
 ### `tablePreferStyleAttributes: bool = false`
 
@@ -204,8 +206,8 @@ GFM pipe tables (`| a | b |`...).
 ### `strikethrough: bool = true`
 
 `~~strike~~` → `<del>strike</del>`. A single-tilde pair, `~strike~`,
-also renders as `<del>` unless `subscript` is on, which takes single
-pairs for `<sub>`.
+also renders as `<del>` unless `subscript` is on. Then a single tilde
+never renders `<del>`: it forms `<sub>` or stays literal.
 
 ### `tasklist: bool = true`
 
@@ -338,7 +340,8 @@ When `true`, `^text^` renders as `<sup>text</sup>`.
 
 When `true`, `~text~` renders as `<sub>text</sub>`. This coexists with
 GFM strikethrough: `~~text~~` still renders as `<del>`, while a single
-`~` pair is subscript.
+`~` is only ever subscript. A run that can't close a subscript, such as
+`~one ~`, stays literal rather than falling back to `<del>`.
 
 ### `spoilers: bool = false`
 

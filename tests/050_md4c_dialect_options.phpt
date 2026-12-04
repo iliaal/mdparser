@@ -46,6 +46,10 @@ eq("subscript off: single ~ pair is strikethrough",
    $html($opt([]), "a ~gone~ b"), "<p>a <del>gone</del> b</p>");
 eq("strikethrough off: single ~ pair stays literal",
    $html($opt(['strikethrough' => false]), "a ~gone~ b"), "<p>a ~gone~ b</p>");
+eq("subscript on: ~ that can't close a subscript stays literal",
+   $html($opt(['subscript' => true]), "a ~one ~ b"), "<p>a ~one ~ b</p>");
+eq("subscript off: the same run is strikethrough",
+   $html($opt([]), "a ~one ~ b"), "<p>a <del>one </del> b</p>");
 
 // underline ON disables '_' emphasis (md4c semantics).
 eq("underline on: _x_ is underline not emphasis",
@@ -82,6 +86,8 @@ OK: underline default is emphasis
 OK: subscript on: ~~ still strikethrough, ~ subscript
 OK: subscript off: single ~ pair is strikethrough
 OK: strikethrough off: single ~ pair stays literal
+OK: subscript on: ~ that can't close a subscript stays literal
+OK: subscript off: the same run is strikethrough
 OK: underline on: _x_ is underline not emphasis
 OK: AST has 'highlight' node
 OK: AST has 'superscript' node
