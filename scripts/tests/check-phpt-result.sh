@@ -49,6 +49,17 @@ summary="${temporary_directory}/summary.txt"
 write_summary "${summary}" 2 0 0 0 2
 expect_success "clean run accepted" "${gate}" "${summary}" 0
 
+# A PASS line may contain any of the summary labels as part of its test title.
+for label in 'Number of tests' 'Tests skipped' 'Tests warned' 'Tests failed' 'Tests passed'; do
+	write_summary "${summary}" 2 0 0 0 2
+	{
+		printf 'PASS %s : counter matches expected value [tests/summary.phpt]\n' "${label}"
+		cat "${summary}"
+	} >"${temporary_directory}/with-test-name.txt"
+	expect_success "summary ignores test title containing ${label}" \
+		"${gate}" "${temporary_directory}/with-test-name.txt" 0
+done
+
 write_summary "${summary}" 2 1 0 0 1
 expect_success "declared skip accepted" "${gate}" "${summary}" 0 1
 expect_failure "unexpected skip rejected" "${gate}" "${summary}" 0 0

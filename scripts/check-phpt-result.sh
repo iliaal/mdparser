@@ -48,11 +48,11 @@ main() {
 	fi
 
 	local total failed passed skipped warned
-	total=$(awk '/Number of tests/ { print $5; exit }' "${result_file}")
-	failed=$(awk '/Tests failed/ { print $4; exit }' "${result_file}")
-	passed=$(awk '/Tests passed/ { print $4; exit }' "${result_file}")
-	skipped=$(awk '/Tests skipped/ { print $4; exit }' "${result_file}")
-	warned=$(awk '/Tests warned/ { print $4; exit }' "${result_file}")
+	total=$(awk '/^Number of tests/ { print $5; exit }' "${result_file}")
+	failed=$(awk '/^Tests failed/ { print $4; exit }' "${result_file}")
+	passed=$(awk '/^Tests passed/ { print $4; exit }' "${result_file}")
+	skipped=$(awk '/^Tests skipped/ { print $4; exit }' "${result_file}")
+	warned=$(awk '/^Tests warned/ { print $4; exit }' "${result_file}")
 
 	if [[ -z "${total}" || -z "${failed}" || -z "${passed}" ||
 		-z "${skipped}" || -z "${warned}" ]]; then
