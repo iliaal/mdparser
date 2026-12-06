@@ -300,32 +300,18 @@ PHP_METHOD(MdParser_Parser, toAst)
  * for line-leading `_`, `~`, and `=` spans. The HTML callback consumes
  * exactly the inserted sentinel at each line start; literal source bytes
  * are not searched or removed afterward. */
-static void mdparser_inline_normalize(smart_str *norm, const char *src, size_t src_len)
+static void mdparser_inline_normalize(smart_str *norm, const char *src, size_t src_len, bool has_cr)
 {
     static const char sentinel = ';';
 
     /* Grow on demand rather than reserving the 2*src_len + 1 worst case:
      * newline-heavy input normalizes to almost nothing, and an eager
      * reserve can cross memory_limit (40 MB of `\n` would reserve ~168 MB). */
-    /* Single-line fast path: the normalized buffer is sentinel+input, or
-     * empty when the line is all blanks. */
-    bool single_line = (memchr(src, '\n', src_len) == NULL &&
-                        memchr(src, '\r', src_len) == NULL);
-    if (single_line) {
-        size_t s = 0;
-        while (s < src_len && (src[s] == ' ' || src[s] == '\t')) s++;
-        if (s < src_len) {
-            smart_str_appendc(norm, sentinel);
-            smart_str_appendl(norm, src, src_len);
-        }
-    }
-
     bool need_sentinel = true;
     size_t pending_indent_start = 0;
     size_t pending_indent_len = 0;
 
-    for (size_t i = 0; !single_line && i < src_len
-        && !mdparser_md4c_oom_pending(); ) {
+    for (size_t i = 0; i < src_len && !mdparser_md4c_oom_pending(); ) {
         char c = src[i];
         if (c == '\r') {
             if (i + 1 < src_len && src[i + 1] == '\n') {
@@ -362,8 +348,13 @@ static void mdparser_inline_normalize(smart_str *norm, const char *src, size_t s
         }
         /* Bulk-append the rest of the physical line (content until CR/LF). */
         size_t run = i;
-        while (run < src_len && src[run] != '\n' && src[run] != '\r') {
-            run++;
+        if (!has_cr) {
+            const char *nl = memchr(src + i, '\n', src_len - i);
+            run = nl ? (size_t)(nl - src) : src_len;
+        } else {
+            while (run < src_len && src[run] != '\n' && src[run] != '\r') {
+                run++;
+            }
         }
         smart_str_appendl(norm, src + i, run - i);
         i = run;
@@ -398,7 +389,8 @@ PHP_METHOD(MdParser_Parser, toInlineHtml)
      * prefix added below would hide a BOM from it, so skip exactly one here. */
     mdparser_md4c_skip_bom(&src, &src_len);
     if (src_len > 0) {
-        if (memchr(src, '\n', src_len) == NULL && memchr(src, '\r', src_len) == NULL) {
+        bool has_cr = memchr(src, '\r', src_len) != NULL;
+        if (!has_cr && memchr(src, '\n', src_len) == NULL) {
             size_t s = 0;
             while (s < src_len && (src[s] == ' ' || src[s] == '\t')) s++;
             if (s < src_len) {
@@ -418,7 +410,7 @@ PHP_METHOD(MdParser_Parser, toInlineHtml)
                 }
             }
         } else {
-            mdparser_inline_normalize(&norm, src, src_len);
+            mdparser_inline_normalize(&norm, src, src_len, has_cr);
             if (norm.s) {
                 buf = ZSTR_VAL(norm.s);
                 buf_len = ZSTR_LEN(norm.s);
