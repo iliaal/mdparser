@@ -719,6 +719,20 @@ static unsigned char mdm_codepoint_quote_char(unsigned cp)
 
 /* Render `data` as normal text with smart-punctuation transforms.
  * Anything not transformed is HTML-escaped. */
+/* XOR makes a marker a zero byte; the zero-byte check is byte-order
+ * independent. Only skip chunks that have no possible marker. */
+static zend_always_inline bool mdm_smart_chunk_has_marker(uint64_t bytes)
+{
+    const uint64_t lo = UINT64_C(0x0101010101010101);
+    const uint64_t hi = UINT64_C(0x8080808080808080);
+    uint64_t a = bytes ^ (lo * (unsigned char)'"');
+    uint64_t b = bytes ^ (lo * (unsigned char)'\'');
+    uint64_t c = bytes ^ (lo * (unsigned char)'-');
+    uint64_t d = bytes ^ (lo * (unsigned char)'.');
+    return ((((a - lo) & ~a) | ((b - lo) & ~b)
+           | ((c - lo) & ~c) | ((d - lo) & ~d)) & hi) != 0;
+}
+
 static void render_smart(mdm_ctx *r, const char *data, size_t size)
 {
     size_t i = 0;
@@ -759,6 +773,14 @@ static void render_smart(mdm_ctx *r, const char *data, size_t size)
         /* Plain run up to the next transformable char; HTML-escape it. */
         size_t beg = i;
         while (i < size) {
+            if (size - i >= sizeof(uint64_t)) {
+                uint64_t bytes;
+                memcpy(&bytes, data + i, sizeof(bytes));
+                if (!mdm_smart_chunk_has_marker(bytes)) {
+                    i += sizeof(bytes);
+                    continue;
+                }
+            }
             char d = data[i];
             if (d == '"' || d == '\'') break;
             if (d == '-' && i + 1 < size && data[i + 1] == '-') break;
