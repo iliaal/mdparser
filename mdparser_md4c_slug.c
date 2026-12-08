@@ -28,6 +28,19 @@
  * Heading-anchor slug
  * =================================================================== */
 
+/* An ASCII byte is dropped (0), collapsed as a separator ('-'), or copied
+ * as the corresponding lowercase slug byte. NUL expands separately. */
+static const unsigned char mdm_slug_ascii[128] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, '-', '-', 0, 0, '-', 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    '-', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '-', 0, 0,
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 0, 0, 0, 0, 0, 0,
+    0, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o',
+    'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', 0, 0, 0, 0, '_',
+    0, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o',
+    'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', 0, 0, 0, 0, 0,
+};
+
 void mdm_slugify_into(smart_str *s, const char *text, size_t len)
 {
     static const char hex[] = "0123456789abcdef";
@@ -42,6 +55,22 @@ void mdm_slugify_into(smart_str *s, const char *text, size_t len)
     }
     bool prev_dash = true;
     size_t i = 0;
+    /* The reserve above can hold the entire ASCII prefix: nothing here
+     * expands. Leave NUL and non-ASCII bytes to the growing writer below. */
+    if (len && !mdparser_md4c_oom_pending()) {
+        char *dst = ZSTR_VAL(s->s);
+        size_t used = 0;
+        for (; i < len; i++) {
+            unsigned char c = (unsigned char)text[i];
+            if (c == 0 || c >= 0x80) break;
+            unsigned char out = mdm_slug_ascii[c];
+            if (out && (out != '-' || !prev_dash)) {
+                dst[used++] = (char)out;
+                prev_dash = out == '-';
+            }
+        }
+        ZSTR_LEN(s->s) = used;
+    }
     while (i < len && !mdparser_md4c_oom_pending()) {
         unsigned char c = (unsigned char)text[i];
         if (c < 0x80) {
@@ -49,16 +78,11 @@ void mdm_slugify_into(smart_str *s, const char *text, size_t len)
                 /* Verbatim code/math runs can still contain raw NUL bytes. */
                 smart_str_appendl(s, "\xef\xbf\xbd", 3);
                 prev_dash = false;
-            } else if (c >= 'A' && c <= 'Z') {
-                smart_str_appendc(s, (char)(c + ('a' - 'A')));
-                prev_dash = false;
-            } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') {
-                smart_str_appendc(s, (char)c);
-                prev_dash = false;
-            } else if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '-') {
-                if (!prev_dash) {
-                    smart_str_appendc(s, '-');
-                    prev_dash = true;
+            } else {
+                unsigned char out = mdm_slug_ascii[c];
+                if (out && (out != '-' || !prev_dash)) {
+                    smart_str_appendc(s, (char)out);
+                    prev_dash = out == '-';
                 }
             }
             i++;
