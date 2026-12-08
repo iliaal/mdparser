@@ -73,6 +73,8 @@ typedef struct {
      * refcounted array; PHP copy-on-write separates any later write. */
     zval leaf_softbreak;
     zval leaf_linebreak;
+    zval leaf_thematic_break;
+    zval leaf_blank;
     int error;
     /* Placed last so entry initializes only the small header via offsetof
      * instead of zeroing the full 1000-frame stack on every parse. */
@@ -232,6 +234,14 @@ static zend_always_inline void mda_new_node(zval *out, int type)
     zval v;
     ZVAL_STR(&v, mda_types[type]);
     zend_hash_add_new(Z_ARRVAL_P(out), mda_k_type, &v);
+}
+
+static zend_always_inline void mda_copy_leaf(zval *out, zval *cached, int type)
+{
+    if (Z_TYPE_P(cached) == IS_UNDEF) {
+        mda_new_node(cached, type);
+    }
+    ZVAL_COPY(out, cached);
 }
 
 static zend_always_inline void mda_promote_textrun(mda_ctx *c)
@@ -482,8 +492,12 @@ static int mda_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
             }
             break;
         }
-        case MD_BLOCK_HR: mda_new_node(&n, MDA_T_thematic_break); break;
-        case MD_BLOCK_BLANK: mda_new_node(&n, MDA_T_blank); break;
+        case MD_BLOCK_HR:
+            mda_copy_leaf(&n, &c->leaf_thematic_break, MDA_T_thematic_break);
+            break;
+        case MD_BLOCK_BLANK:
+            mda_copy_leaf(&n, &c->leaf_blank, MDA_T_blank);
+            break;
         case MD_BLOCK_H:
             mda_new_node(&n, MDA_T_heading);
             mda_klong(&n, mda_key_level, ((MD_BLOCK_H_DETAIL *)detail)->level);
@@ -682,17 +696,11 @@ static int mda_text(MD_TEXTTYPE type, const char *text, MD_SIZE size, void *user
     switch (type) {
         case MD_TEXT_SOFTBR:
             mda_flush_textrun(c);
-            if (Z_TYPE(c->leaf_softbreak) == IS_UNDEF) {
-                mda_new_node(&c->leaf_softbreak, MDA_T_softbreak);
-            }
-            ZVAL_COPY(&n, &c->leaf_softbreak);
+            mda_copy_leaf(&n, &c->leaf_softbreak, MDA_T_softbreak);
             break;
         case MD_TEXT_BR:
             mda_flush_textrun(c);
-            if (Z_TYPE(c->leaf_linebreak) == IS_UNDEF) {
-                mda_new_node(&c->leaf_linebreak, MDA_T_linebreak);
-            }
-            ZVAL_COPY(&n, &c->leaf_linebreak);
+            mda_copy_leaf(&n, &c->leaf_linebreak, MDA_T_linebreak);
             break;
         case MD_TEXT_HTML:
             mda_flush_textrun(c);
@@ -761,6 +769,8 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
     smart_str_free(&c.litbuf);
     zval_ptr_dtor(&c.leaf_softbreak);
     zval_ptr_dtor(&c.leaf_linebreak);
+    zval_ptr_dtor(&c.leaf_thematic_break);
+    zval_ptr_dtor(&c.leaf_blank);
 
     if (UNEXPECTED(bailed_out)) {
         if (owned) efree((void *)use_src);
