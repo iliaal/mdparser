@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- AST rendering uses less memory for repeated thematic breaks and, with `preserveBlankLines` enabled, blank-line markers. The returned arrays are unchanged.
 - `toHtml()` and `toInlineHtml()` skip eight-byte chunks of normal text with no dash, period, or quote when smart punctuation is enabled. Rendered output is unchanged.
 - `toInlineHtml()` scans LF-only multiline text faster. Rendered output is unchanged.
 - Six local md4c patches speed up mark collection and analysis, inline analysis of lines with no marks, line classification, NUL replacement, attribute building, and link-destination scanning. Parse events are byte-identical; five of the patches are proposed upstream as mity/md4c#484 to #488.
