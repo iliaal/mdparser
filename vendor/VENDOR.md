@@ -46,10 +46,15 @@ statement in `docs/spec-coverage.md`.
 
 ## Local modifications
 
-Two behavior patches, two embedding hooks, and a set of portable hot-path
-performance patches are carried in `md4c/md4c.c` and `md4c/md4c.h`. Every
-change site is marked with an `mdparser local patch` or
-`mdparser local integration hook` comment.
+Local behavior patches, embedding hooks, and portable hot-path performance
+patches are carried in `md4c/md4c.c` and `md4c/md4c.h`. Every change site is
+marked with an `mdparser local patch` or `mdparser local integration hook`
+comment.
+
+The table-cell callback detail carries a local `is_empty` flag, set after
+trimming header and body cells (including padded cells). The AST renderer
+uses it to share the field-less node for empty cells. HTML and XML ignore
+the flag; event ordering and cell limits are unchanged.
 
 ### Performance (upstreamable to `mity/md4c`)
 

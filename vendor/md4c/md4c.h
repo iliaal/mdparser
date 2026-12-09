@@ -336,6 +336,7 @@ typedef struct MD_BLOCK_TABLE_DETAIL {
 /* Detailed info for MD_BLOCK_TH and MD_BLOCK_TD. */
 typedef struct MD_BLOCK_TD_DETAIL {
     MD_ALIGN align;
+    int is_empty;              /* mdparser local integration hook: trimmed cell has no bytes. */
 } MD_BLOCK_TD_DETAIL;
 
 /* Detailed info for MD_BLOCK_ADMONITION. */

@@ -75,6 +75,7 @@ typedef struct {
     zval leaf_linebreak;
     zval leaf_thematic_break;
     zval leaf_blank;
+    zval leaf_empty_cell;
     int error;
     /* Placed last so entry initializes only the small header via offsetof
      * instead of zeroing the full 1000-frame stack on every parse. */
@@ -242,6 +243,18 @@ static zend_always_inline void mda_copy_leaf(zval *out, zval *cached, int type)
         mda_new_node(cached, type);
     }
     ZVAL_COPY(out, cached);
+}
+
+static zend_always_inline void mda_new_table_cell(mda_ctx *c, zval *out,
+    const MD_BLOCK_TD_DETAIL *detail)
+{
+    /* After trimming an empty input range, md4c emits no inline children.
+     * Nonempty ranges always get a private node. */
+    if (detail->is_empty) {
+        mda_copy_leaf(out, &c->leaf_empty_cell, MDA_T_table_cell);
+    } else {
+        mda_new_node(out, MDA_T_table_cell);
+    }
 }
 
 static zend_always_inline void mda_promote_textrun(mda_ctx *c)
@@ -556,7 +569,7 @@ static int mda_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
                 zend_hash_index_update(Z_ARRVAL_P(aligns), c->th_col, &av);
             }
             c->th_col++;
-            mda_new_node(&n, MDA_T_table_cell);
+            mda_new_table_cell(c, &n, detail);
             break;
         }
         case MD_BLOCK_TD:
@@ -565,7 +578,7 @@ static int mda_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
                 return 1;
             }
             c->table_cells++;
-            mda_new_node(&n, MDA_T_table_cell);
+            mda_new_table_cell(c, &n, detail);
             break;
         case MD_BLOCK_FOOTNOTE_DEF: {
             MD_BLOCK_FOOTNOTE_DEF_DETAIL *d = detail;
@@ -771,6 +784,7 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
     zval_ptr_dtor(&c.leaf_linebreak);
     zval_ptr_dtor(&c.leaf_thematic_break);
     zval_ptr_dtor(&c.leaf_blank);
+    zval_ptr_dtor(&c.leaf_empty_cell);
 
     if (UNEXPECTED(bailed_out)) {
         if (owned) efree((void *)use_src);
