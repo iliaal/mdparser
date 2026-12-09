@@ -21,6 +21,12 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef PHP_WIN32
+# include <ws2tcpip.h>
+#else
+# include <arpa/inet.h>
+#endif
+
 #if !defined(MDPARSER_DISABLE_SIMD) && (defined(__x86_64__) || defined(_M_X64))
 # define MDM_SIMD_SSE2 1
 # include <emmintrin.h>
@@ -817,14 +823,85 @@ static void render_li_open(mdm_ctx *r, const MD_BLOCK_LI_DETAIL *d)
     }
 }
 
-/* Emit already-decoded URL bytes safely: run the scheme filter (safe mode)
- * then percent-escape. `image_context` selects whether data: image URLs are
- * permitted (<img src> only). */
+/* Return the closing bracket of a valid IPv6 host, not a bracket in the
+ * path, query, or fragment. Recognize scheme-relative URLs and userinfo. */
+static const char *mdm_ipv6_host_end(const char *url, const char *open, const char *end)
+{
+    const char *authority = url;
+    if (open - url < 2 || url[0] != '/' || url[1] != '/') {
+        const char *p = url;
+        if (p == open || ((unsigned char)*p | 0x20) < 'a'
+            || ((unsigned char)*p | 0x20) > 'z') {
+            return NULL;
+        }
+        for (p++; p < open && *p != ':'; p++) {
+            unsigned char lower = (unsigned char)*p | 0x20;
+            if (!(lower >= 'a' && lower <= 'z') && !(*p >= '0' && *p <= '9')
+                && *p != '+' && *p != '-' && *p != '.') {
+                return NULL;
+            }
+        }
+        if (open - p < 3 || p[1] != '/' || p[2] != '/') {
+            return NULL;
+        }
+        authority = p + 1;
+    }
+    authority += 2;
+    if (authority != open) {
+        if (open[-1] != '@') {
+            return NULL;
+        }
+        for (const char *p = authority; p < open - 1; p++) {
+            if (*p == '/' || *p == '?' || *p == '#' || *p == '@' || *p == ']') {
+                return NULL;
+            }
+        }
+    }
+
+    char literal[46]; /* Longest IPv6 text is 45 bytes with an IPv4 tail. */
+    size_t available = (size_t)(end - open - 1);
+    const char *close = memchr(open + 1, ']', available < sizeof(literal) ? available : sizeof(literal));
+    if (close == NULL) {
+        return NULL;
+    }
+    size_t len = (size_t)(close - open - 1);
+    if (memchr(open + 1, '\0', len) != NULL) {
+        return NULL;
+    }
+    memcpy(literal, open + 1, len);
+    literal[len] = '\0';
+    unsigned char address[16];
+    if (inet_pton(AF_INET6, literal, address) != 1) {
+        return NULL;
+    }
+
+    const char *tail = close + 1;
+    if (tail < end && *tail == ':') {
+        for (tail++; tail < end && *tail >= '0' && *tail <= '9'; tail++) {}
+    }
+    if (tail < end && *tail != '/' && *tail != '?' && *tail != '#') {
+        return NULL;
+    }
+    return close;
+}
+
+/* Apply the existing scheme filter, then escape the URL except for brackets
+ * delimiting a verified IPv6 host. This is shared by href and src. */
 static void render_decoded_url(mdm_ctx *r, const char *p, size_t n, bool image_context)
 {
     bool safe = !(r->render_opts & MDPARSER_RF_UNSAFE);
-    if (!safe || mdm_url_is_safe(p, n, image_context))
+    if (n == 0 || (safe && !mdm_url_is_safe(p, n, image_context))) {
+        return;
+    }
+    const char *open = memchr(p, '[', n);
+    const char *close = open ? mdm_ipv6_host_end(p, open, p + n) : NULL;
+    if (close == NULL) {
         mdm_escape_url(r, p, n);
+    } else {
+        mdm_escape_url(r, p, (size_t)(open - p));
+        out_append(r, open, (size_t)(close - open + 1));
+        mdm_escape_url(r, close + 1, (size_t)(p + n - close - 1));
+    }
 }
 
 static bool mdm_is_source_sentinel(const mdm_ctx *r, const char *p)
