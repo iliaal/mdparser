@@ -705,7 +705,14 @@ static int mda_text(MD_TEXTTYPE type, const char *text, MD_SIZE size, void *user
         case MD_TEXT_HTML:
             mda_flush_textrun(c);
             mda_new_node(&n, MDA_T_html_inline);
-            mda_kstrl(&n, mda_key_literal, text, size);
+            /* md4c leaves NUL bytes inside inline raw HTML spans as-is. */
+            if (UNEXPECTED(memchr(text, '\0', size) != NULL)) {
+                smart_str clean = {0};
+                mdparser_md4c_append_nul_replaced(&clean, text, size);
+                mda_kstr(&n, mda_key_literal, smart_str_extract(&clean));
+            } else {
+                mda_kstrl(&n, mda_key_literal, text, size);
+            }
             break;
         case MD_TEXT_ENTITY: {
             /* Decoded bytes contain no NUL (append_cp maps 0 to U+FFFD),

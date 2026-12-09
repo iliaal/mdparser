@@ -606,6 +606,18 @@ static bool mdm_tagfilter_blocked(const char *p, size_t avail)
 
 static void render_raw_html_unsafe(mdm_ctx *r, const char *text, size_t size)
 {
+    /* md4c leaves NUL bytes inside inline raw HTML spans as-is (raw HTML
+     * blocks already arrive split by MD_TEXT_NULLCHAR). Replace them with
+     * U+FFFD before the tag filter sees the bytes. */
+    if (UNEXPECTED(memchr(text, '\0', size) != NULL)) {
+        smart_str clean = {0};
+        mdparser_md4c_append_nul_replaced(&clean, text, size);
+        if (!mdparser_md4c_oom_pending()) {
+            render_raw_html_unsafe(r, ZSTR_VAL(clean.s), ZSTR_LEN(clean.s));
+        }
+        smart_str_free(&clean);
+        return;
+    }
     if (!(r->render_opts & MDPARSER_RF_TAGFILTER)) {
         out_append(r, text, size);
         return;

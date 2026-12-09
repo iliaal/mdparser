@@ -66,6 +66,18 @@ void mdparser_md4c_append_cp(smart_str *out, unsigned cp)
     smart_str_appendl(out, (char *)u, size);
 }
 
+void mdparser_md4c_append_nul_replaced(smart_str *out, const char *text, size_t size)
+{
+    const char *nul;
+    while ((nul = memchr(text, '\0', size)) != NULL) {
+        smart_str_appendl(out, text, (size_t)(nul - text));
+        smart_str_appendl(out, "\xef\xbf\xbd", 3);
+        size -= (size_t)(nul - text) + 1;
+        text = nul + 1;
+    }
+    smart_str_appendl(out, text, size);
+}
+
 int mdparser_md4c_decode_entity_cps(const char *text, MD_SIZE size, unsigned cps[2])
 {
     if (size > 3 && text[1] == '#') {

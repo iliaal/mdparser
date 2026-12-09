@@ -30,6 +30,9 @@ size_t mdparser_md4c_utf8_seqlen(const unsigned char *p, size_t avail);
  * surrogates, and out-of-range values. Shared by the raw entity decoder. */
 void mdparser_md4c_append_cp(smart_str *out, unsigned cp);
 
+/* Append text with each NUL byte replaced by U+FFFD. */
+void mdparser_md4c_append_nul_replaced(smart_str *out, const char *text, size_t size);
+
 /* Decode one MD_TEXT_ENTITY token (e.g. "&amp;", "&#65;", "&#x41;") into
  * raw UTF-8 bytes appended to `out`. Unknown entities pass through as their
  * original text. Callers still escape or filter the decoded bytes for their
