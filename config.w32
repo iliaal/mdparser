@@ -6,6 +6,8 @@ if (PHP_MDPARSER != "no") {
         ERROR("mdparser requires PHP 8.2 or newer");
     }
 
+    ADD_FLAG("LDFLAGS_MDPARSER", "ws2_32.lib");
+
     var md4c_src_dir = "vendor/md4c";
 
     ADD_FLAG("CFLAGS_MDPARSER", "/I" + configure_module_dirname + "\\" + md4c_src_dir);

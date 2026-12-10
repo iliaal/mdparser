@@ -83,6 +83,9 @@ echo $parser->toHtml("| a | b |\n|---|---|\n| 1 | 2 |\n");
 // </table>
 ```
 
+In Markdown-derived HTML links and images, brackets around a valid IPv6 host
+stay literal. Brackets elsewhere in the URL are percent-encoded.
+
 ### Safe mode (default)
 
 By default, dangerous URL schemes (`javascript:`, `vbscript:`,
