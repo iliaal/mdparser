@@ -300,7 +300,7 @@ PHP_METHOD(MdParser_Parser, toAst)
  * for line-leading `_`, `~`, and `=` spans. The HTML callback consumes
  * exactly the inserted sentinel at each line start; literal source bytes
  * are not searched or removed afterward. */
-static void mdparser_inline_normalize(smart_str *norm, const char *src, size_t src_len, bool has_cr)
+static void mdparser_inline_normalize(smart_str *norm, const char *src, size_t src_len, const char *next_cr)
 {
     static const char sentinel = ';';
 
@@ -346,17 +346,17 @@ static void mdparser_inline_normalize(smart_str *norm, const char *src, size_t s
             }
             need_sentinel = false;
         }
-        /* Bulk-append the rest of the physical line (content until CR/LF). */
-        size_t run = i;
-        if (!has_cr) {
-            const char *nl = memchr(src + i, '\n', src_len - i);
-            run = nl ? (size_t)(nl - src) : src_len;
-        } else {
-            while (run < src_len && src[run] != '\n' && src[run] != '\r') {
-                run++;
-            }
+        /* Remember the next CR: a run of LF-only lines before it must not
+         * keep rescanning that entire region for a CR. Bound the LF search
+         * to the next CR so CR-only input also takes linear time. */
+        const char *pos = src + i;
+        if (next_cr && next_cr < pos) {
+            next_cr = memchr(pos, '\r', src_len - i);
         }
-        smart_str_appendl(norm, src + i, run - i);
+        const char *limit = next_cr ? next_cr : src + src_len;
+        const char *nl = memchr(pos, '\n', (size_t)(limit - pos));
+        size_t run = (size_t)((nl ? nl : limit) - src);
+        smart_str_appendl(norm, pos, run - i);
         i = run;
     }
     /* A trailing newline after retained content stays in norm; no sentinel
@@ -389,8 +389,8 @@ PHP_METHOD(MdParser_Parser, toInlineHtml)
      * prefix added below would hide a BOM from it, so skip exactly one here. */
     mdparser_md4c_skip_bom(&src, &src_len);
     if (src_len > 0) {
-        bool has_cr = memchr(src, '\r', src_len) != NULL;
-        if (!has_cr && memchr(src, '\n', src_len) == NULL) {
+        const char *first_cr = memchr(src, '\r', src_len);
+        if (!first_cr && memchr(src, '\n', src_len) == NULL) {
             size_t s = 0;
             while (s < src_len && (src[s] == ' ' || src[s] == '\t')) s++;
             if (s < src_len) {
@@ -410,7 +410,7 @@ PHP_METHOD(MdParser_Parser, toInlineHtml)
                 }
             }
         } else {
-            mdparser_inline_normalize(&norm, src, src_len, has_cr);
+            mdparser_inline_normalize(&norm, src, src_len, first_cr);
             if (norm.s) {
                 buf = ZSTR_VAL(norm.s);
                 buf_len = ZSTR_LEN(norm.s);
