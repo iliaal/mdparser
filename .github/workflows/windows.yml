@@ -83,19 +83,30 @@ jobs:
           # older preinstalled PHP can lack symbols it imports.
           update: true
 
+      - name: Extract built DLL for smoke test
+        if: matrix.arch == 'x64' && matrix.ts == 'nts'
+        shell: pwsh
+        run: |
+          # Git Bash does not provide unzip on every Windows runner image.
+          $zips = @(Get-ChildItem -LiteralPath artifacts -Filter '*.zip' -File)
+          if ($zips.Count -ne 1) {
+            throw "Expected one Windows build ZIP, found $($zips.Count)"
+          }
+          New-Item -ItemType Directory -Path smoke | Out-Null
+          Expand-Archive -LiteralPath $zips[0].FullName -DestinationPath smoke
+
       - name: Smoke-test built DLL
         if: matrix.arch == 'x64' && matrix.ts == 'nts'
         shell: bash
         run: |
           set -euo pipefail
-          # The builder zips the renamed DLL into artifacts/ with no path
-          # output, so unpack the top-level zip and load the DLL directly,
-          # mirroring scripts/build-release-binary.sh.
-          rm -rf smoke && mkdir smoke
-          unzip -q artifacts/*.zip -d smoke
+          shopt -s nullglob
           dlls=(smoke/php_mdparser*.dll)
+          if (( ${#dlls[@]} != 1 )) || [[ ! -f "${dlls[0]}" ]]; then
+            echo "::error::Expected one built DLL in smoke/"
+            exit 1
+          fi
           dll="${dlls[0]}"
-          [ -f "$dll" ] || { echo "::error::No built DLL in artifacts/"; exit 1; }
           php -n -d "extension=$dll" -r '
           $version = phpversion("mdparser");
           if (!is_string($version) || $version === "") {
