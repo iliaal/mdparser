@@ -18,6 +18,12 @@ printf("CR ast matches LF: %s\n", $parser->toAst($cr) === $parser->toAst($lf) ? 
 printf("mixed html matches LF: %s\n",
     $parser->toHtml($mixed) === $parser->toHtml(str_replace(["\r\n", "\r"], "\n", $mixed)) ? 'yes' : 'no');
 
+printf("CR inline matches LF: %s\n", $parser->toInlineHtml($cr) === $parser->toInlineHtml($lf) ? 'yes' : 'no');
+printf("CRLF inline matches LF: %s\n", $parser->toInlineHtml($crlf) === $parser->toInlineHtml($lf) ? 'yes' : 'no');
+$inlineMixed = "one\n**two**\nthree\r# h\r\nfour\r- x\n> y\r";
+printf("mixed inline matches LF: %s\n",
+    $parser->toInlineHtml($inlineMixed) === $parser->toInlineHtml(str_replace(["\r\n", "\r"], "\n", $inlineMixed)) ? 'yes' : 'no');
+
 /* A '\n' search that restarts at every line and runs to the end of input is
  * quadratic here: 500,000 CR-terminated lines and no '\n' anywhere. The
  * same document with LF endings is the linear baseline, so the check compares
@@ -28,6 +34,9 @@ $lines = 500000;
 $docs = [
     'html' => [str_repeat("a\r", $lines), 'toHtml'],
     'ast' => ["```\r" . str_repeat("a\r", $lines) . "```\r", 'toAst'],
+    'inline-cr' => [str_repeat("a\r", $lines), 'toInlineHtml'],
+    // Check the inverse too: repeatedly looking for the final CR is quadratic.
+    'inline-late-cr' => [str_repeat("a\n", $lines) . "a\r", 'toInlineHtml'],
 ];
 
 foreach ($docs as $label => [$crDoc, $method]) {
@@ -55,8 +64,15 @@ CR html matches LF: yes
 CRLF html matches LF: yes
 CR ast matches LF: yes
 mixed html matches LF: yes
+CR inline matches LF: yes
+CRLF inline matches LF: yes
+mixed inline matches LF: yes
 html matches LF: yes
 html linear: yes
 html soft breaks: 500000
 ast matches LF: yes
 ast linear: yes
+inline-cr matches LF: yes
+inline-cr linear: yes
+inline-late-cr matches LF: yes
+inline-late-cr linear: yes
