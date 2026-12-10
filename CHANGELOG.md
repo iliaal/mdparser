@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `toHtml()`, `toInlineHtml()`, `toXml()`, and `toAst()` do less work per call: small documents parse in a stack arena instead of the heap, HTML, URL, and XML escaping scan 16 bytes at a time with SSE2 or NEON, and `Options` and `Parser` read their properties through offsets cached at startup. Output and `mdparser.parse_memory_limit` accounting are unchanged.
 - With `headingAnchors` enabled, `toHtml()` writes the initial ASCII portion of each heading slug into its reserved buffer. A 1,000-heading generated reference index rendered in 314 µs instead of 372 µs (16% faster, median) on Linux x86-64. Rendered output is unchanged.
 - `toAst()` shares the node for empty GFM table cells, including padded cells. A 1,000-row inventory table with five empty cells per row used 5,502,320 bytes of peak PHP memory before and 3,622,696 bytes after on Linux x86-64. Returned arrays are unchanged.
+- On x86 builds with SSE2, HTML escaping finishes each scanned 16-byte chunk when the output buffer can hold its worst-case expansion. Rendering a fenced 320-line XML export with `toHtml()` took 29.46 µs instead of 41.73 µs on Linux x86-64 (AMD EPYC 9V74). Rendered output is unchanged.
 
 ## [0.9.1] - 2026-11-20
 
