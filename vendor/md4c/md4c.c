@@ -5423,6 +5423,8 @@ md_process_table_cell(MD_CTX* ctx, MD_BLOCKTYPE cell_type, MD_ALIGN align, OFF b
         end--;
 
     det.align = align;
+    /* mdparser local integration hook: empty header, body and padded cells. */
+    det.is_empty = (beg == end);
     line.beg = beg;
     line.end = end;
 
