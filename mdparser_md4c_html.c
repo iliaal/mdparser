@@ -224,6 +224,26 @@ static void mdm_escape_html(mdm_ctx *r, const char *data, size_t size)
                 p += 16;
                 dst += 16;
                 avail -= 16;
+            } else if (avail >= 16 * 6) {
+                /* Finish the whole scanned chunk when every byte could expand. */
+                char *start = dst;
+                size_t copied = 0;
+                do {
+                    size_t k = mdm_ctz32(mask);
+                    if (k != copied) {
+                        memcpy(dst, p + copied, k - copied);
+                        dst += k - copied;
+                    }
+                    dst = mdm_emit_html_escaped(dst, p[k]);
+                    copied = k + 1;
+                    mask &= mask - 1;
+                } while (mask);
+                if (copied < 16) {
+                    memcpy(dst, p + copied, 16 - copied);
+                    dst += 16 - copied;
+                }
+                p += 16;
+                avail -= (size_t)(dst - start);
             } else {
                 size_t k = mdm_ctz32(mask);
                 if (k > 0) {
