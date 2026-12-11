@@ -101,9 +101,6 @@ typedef struct {
     /* SmartyPants quote context: last normal-text byte emitted (0 at
      * start / after a structural boundary we treat as left-context). */
     unsigned char prev_char;
-    /* Render source span, used to spot physical line starts. */
-    const char *src_begin;
-    const char *src_end;
 } mdm_ctx;
 
 #define NEED_HTML_ESC_FLAG 0x1
@@ -738,8 +735,7 @@ static unsigned char mdm_trailing_quote_char(const char *p, size_t n)
             | (((unsigned char)p[i + 2] & 0x3Fu) << 6) | ((unsigned char)p[i + 3] & 0x3Fu);
     /* U+200B (ZWSP) is category Cf, not White_Space. Treat it as left quote
      * context so a quote after a zero-width space still opens (common in
-     * copied text). toInlineHtml's block-suppression sentinel is ASCII ';',
-     * handled separately in render_text. */
+     * copied text). */
     if (cp == 0x200B) return ' ';
     return mdm_is_unicode_space(cp) ? ' ' : last;
 }
@@ -936,79 +932,11 @@ static void render_decoded_url(mdm_ctx *r, const char *p, size_t n, bool image_c
     }
 }
 
-static bool mdm_is_source_sentinel(const mdm_ctx *r, const char *p)
-{
-    if (p == NULL) return false;
-    uintptr_t address = (uintptr_t)p;
-    uintptr_t begin = (uintptr_t)r->src_begin;
-    uintptr_t end = (uintptr_t)r->src_end;
-    return address >= begin && address < end && *p == ';'
-        && (address == begin || p[-1] == '\n');
-}
-
-static bool mdm_is_inline_sentinel(const mdm_ctx *r, const MD_ATTRIBUTE *attr,
-    const char *p)
-{
-    if (*p != ';') return false;
-    if (p > attr->text) return p[-1] == '\n';
-    return mdm_is_source_sentinel(r, attr->source_text);
-}
-
-static bool mdm_attr_has_inline_sentinel(const mdm_ctx *r, const MD_ATTRIBUTE *attr)
-{
-    if (!(r->render_opts & MDPARSER_RF_INLINE_SENTINEL) || attr->text == NULL)
-        return false;
-
-    for (MD_SIZE i = 0; i < attr->size; i++) {
-        if (mdm_is_inline_sentinel(r, attr, attr->text + i)) return true;
-    }
-    return false;
-}
-
-static void mdm_attr_view_without_sentinel(mdparser_md4c_attr_view *view,
-    const mdm_ctx *r, const MD_ATTRIBUTE *attr)
-{
-    memset(view, 0, sizeof(*view));
-    for (int i = 0; attr->substr_offsets[i] < attr->size
-        && !mdparser_md4c_oom_pending(); i++) {
-        MD_TEXTTYPE type = attr->substr_types[i];
-        MD_OFFSET off = attr->substr_offsets[i];
-        MD_SIZE sz = attr->substr_offsets[i + 1] - off;
-        const char *text = attr->text + off;
-
-        if (type == MD_TEXT_ENTITY) {
-            mdparser_md4c_decode_entity(&view->storage, text, sz);
-        } else if (type == MD_TEXT_NULLCHAR) {
-            mdparser_md4c_append_cp(&view->storage, 0xFFFD);
-        } else {
-            MD_SIZE run = 0;
-            for (MD_SIZE j = 0; j < sz; j++) {
-                if (mdm_is_inline_sentinel(r, attr, text + j)) {
-                    smart_str_appendl(&view->storage, text + run, j - run);
-                    run = j + 1;
-                }
-            }
-            smart_str_appendl(&view->storage, text + run, sz - run);
-        }
-    }
-    view->text = view->storage.s ? ZSTR_VAL(view->storage.s) : "";
-    view->size = view->storage.s ? ZSTR_LEN(view->storage.s) : 0;
-}
-
-static void mdm_attr_view_init(mdm_ctx *r, mdparser_md4c_attr_view *view,
-    const MD_ATTRIBUTE *attr)
-{
-    if (mdm_attr_has_inline_sentinel(r, attr))
-        mdm_attr_view_without_sentinel(view, r, attr);
-    else
-        mdparser_md4c_attr_view_init(view, attr);
-}
-
 /* Decode an attribute URL to raw bytes, then emit it safely. */
 static void render_url_value(mdm_ctx *r, const MD_ATTRIBUTE *attr, bool image_context)
 {
     mdparser_md4c_attr_view value;
-    mdm_attr_view_init(r, &value, attr);
+    mdparser_md4c_attr_view_init(&value, attr);
     render_decoded_url(r, value.text, value.size, image_context);
     mdparser_md4c_attr_view_destroy(&value);
 }
@@ -1018,14 +946,6 @@ static void render_url_value(mdm_ctx *r, const MD_ATTRIBUTE *attr, bool image_co
  * render_url_value instead, which runs the scheme filter. */
 static void render_attribute(mdm_ctx *r, const MD_ATTRIBUTE *attr)
 {
-    if (mdm_attr_has_inline_sentinel(r, attr)) {
-        mdparser_md4c_attr_view value;
-        mdm_attr_view_without_sentinel(&value, r, attr);
-        mdm_escape_html(r, value.text, value.size);
-        mdparser_md4c_attr_view_destroy(&value);
-        return;
-    }
-
     for (int i = 0; attr->substr_offsets[i] < attr->size
         && !mdparser_md4c_oom_pending(); i++) {
         MD_TEXTTYPE type = attr->substr_types[i];
@@ -1101,7 +1021,7 @@ static void render_link_open(mdm_ctx *r, const MD_ATTRIBUTE *attr,
     bool is_wikilink)
 {
     mdparser_md4c_attr_view href;
-    mdm_attr_view_init(r, &href, attr);
+    mdparser_md4c_attr_view_init(&href, attr);
 
     if (UNEXPECTED(r->render_opts & MDPARSER_RF_NOFOLLOW)) {
         /* Fragment-only anchors (href="#...") are in-document links: skip nofollow.
@@ -1258,7 +1178,7 @@ static int render_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
         case MD_BLOCK_CODE: render_code_open(r, (MD_BLOCK_CODE_DETAIL *)detail); break;
         case MD_BLOCK_HTML: break;
         case MD_BLOCK_P:
-            if (EXPECTED(!(r->render_opts & MDPARSER_RF_INLINE_SENTINEL))) {
+            if (EXPECTED(!(r->render_opts & MDPARSER_RF_INLINE))) {
                 OUT_LIT(r, "<p>");
             }
             break;
@@ -1338,7 +1258,7 @@ static int render_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
         case MD_BLOCK_CODE: OUT_LIT(r, "</code></pre>\n"); break;
         case MD_BLOCK_HTML: break;
         case MD_BLOCK_P:
-            if (EXPECTED(!(r->render_opts & MDPARSER_RF_INLINE_SENTINEL))) {
+            if (EXPECTED(!(r->render_opts & MDPARSER_RF_INLINE))) {
                 OUT_LIT(r, "</p>\n");
             }
             break;
@@ -1442,20 +1362,6 @@ static int render_leave_span(MD_SPANTYPE type, void *detail, void *userdata)
 static int render_text(MD_TEXTTYPE type, const char *text, MD_SIZE size, void *userdata)
 {
     mdm_ctx *r = (mdm_ctx *)userdata;
-
-    /* toInlineHtml normalizes its input so every physical line begins with one
-     * ASCII ';' sentinel; consume it here rather than scrubbing the output.
-     * The source position is the line-start signal, because a verbatim span
-     * that swallows a line break emits no MD_TEXT_BR|SOFTBR, and md4c's own
-     * literal chunks fall outside the source buffer where no sentinel can
-     * live. Only normal text seeds the SmartyPants quote context. */
-    if ((r->render_opts & MDPARSER_RF_INLINE_SENTINEL) && size > 0
-        && mdm_is_source_sentinel(r, text)) {
-        text++;
-        size--;
-        if (type == MD_TEXT_NORMAL) r->prev_char = ' ';
-        if (size == 0) return 0;
-    }
 
     /* While buffering a heading, also accumulate plain text for the slug.
      * Entities are decoded to their raw bytes so `# &copy;` slugs the same
@@ -1570,9 +1476,6 @@ zend_string *mdparser_md4c_render_html(const char *src, size_t len,
         }
         smart_str_alloc(&r.main, reserve, 0);
     }
-
-    r.src_begin = use_src;
-    r.src_end = use_src + use_len;
 
     MD_PARSER parser = {
         0,

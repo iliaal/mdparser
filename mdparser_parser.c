@@ -296,10 +296,10 @@ PHP_METHOD(MdParser_Parser, toAst)
  *   - leading, trailing, and whitespace-only physical lines are dropped;
  *   - `;` is prepended at the start, and after every retained \n.
  *
- * Unlike a zero-width-space prefix, punctuation preserves delimiter flanking
- * for line-leading `_`, `~`, and `=` spans. The HTML callback consumes
- * exactly the inserted sentinel at each line start; literal source bytes
- * are not searched or removed afterward. */
+ * After block analysis md4c skips exactly the inserted sentinel at each line
+ * start (MD_FLAG_LINESENTINEL), so inline parsing sees each line as written,
+ * kept indentation included; literal source bytes are not searched or
+ * removed. */
 static void mdparser_inline_normalize(smart_str *norm, const char *src, size_t src_len, const char *next_cr)
 {
     static const char sentinel = ';';
@@ -429,13 +429,14 @@ PHP_METHOD(MdParser_Parser, toInlineHtml)
     }
 
     /* The sentinel normalization suppresses headings, so heading anchors
-     * are dropped; nofollow still applies to inline links. The HTML renderer
-     * suppresses the outer <p>...</p>\n directly under INLINE_SENTINEL. */
+     * are dropped; nofollow still applies to inline links. md4c skips the
+     * sentinels before inline parsing (MD_FLAG_LINESENTINEL), and the HTML
+     * renderer suppresses the outer <p>...</p>\n under MDPARSER_RF_INLINE. */
     int inline_status = 0;
     int inline_ropts = (obj->md4c_ropts & ~MDPARSER_RF_HEADING_ANCHORS)
-        | MDPARSER_RF_INLINE_SENTINEL;
+        | MDPARSER_RF_INLINE;
     zend_string *rendered_zs = mdparser_md4c_render_html(buf, buf_len,
-        obj->md4c_pflags, inline_ropts, &inline_status);
+        obj->md4c_pflags | MD_FLAG_LINESENTINEL, inline_ropts, &inline_status);
     smart_str_free(&norm);
     if (!rendered_zs) {
         if (mdparser_md4c_oom_pending()) {
