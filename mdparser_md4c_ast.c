@@ -52,7 +52,6 @@ const char *mdparser_md4c_ast_status_message(int status)
 typedef struct {
     zval node;
     HashTable *children;       /* cached Z_ARRVAL(node["children"]), NULL until first child */
-    zval *last_text_lit;       /* trailing text child's "literal" zval, or NULL */
     zval *table_aligns;        /* non-NULL only on MDA_T_table frames */
 } mda_frame;
 
@@ -225,7 +224,6 @@ static void mda_append_child(mda_ctx *c, zval *child)
         top->children = kids_ht;
     }
     zend_hash_next_index_insert_new(kids_ht, child);
-    top->last_text_lit = NULL;
 }
 
 /* Create a node array with "type" set; returns it by value in *out. */
@@ -282,36 +280,15 @@ static void mda_append_text_raw(mda_ctx *c, const char *text, size_t size)
     smart_str_appendl(&c->textrun, text, size);
 }
 
-/* Materialize staged text fragments as one literal on the current top node,
- * extending the trailing text literal or creating one. Call before any
- * structural mutation (push/pop/non-text node) and at end of parse. */
+/* Materialize staged text fragments as a new text node on the current top
+ * node. Call before any structural mutation (push/pop/non-text node) and at
+ * end of parse. After each flush the same children list next gets a non-text
+ * node (the SOFTBR/BR/html_inline leaf, or the node a push opens, when it
+ * pops), or the frame is popped, or the parse ends, so a flush never follows
+ * a text node it could extend. */
 static void mda_flush_textrun(mda_ctx *c)
 {
     if (!c->text_ptr && (!c->textrun.s || ZSTR_LEN(c->textrun.s) == 0)) {
-        return;
-    }
-
-    mda_frame *top = &c->stack[c->depth];
-    zval *literal = top->last_text_lit;
-    if (UNEXPECTED(literal != NULL && Z_TYPE_P(literal) == IS_STRING)) {
-        const char *add_ptr = c->text_ptr ? c->text_ptr : ZSTR_VAL(c->textrun.s);
-        size_t add = c->text_ptr ? c->text_len : ZSTR_LEN(c->textrun.s);
-        size_t old_size = Z_STRLEN_P(literal);
-        zend_string *old_str = Z_STR_P(literal);
-        zend_string *joined;
-        if (UNEXPECTED(ZSTR_IS_INTERNED(old_str) || GC_REFCOUNT(old_str) > 1)) {
-            joined = zend_string_alloc(old_size + add, 0);
-            memcpy(ZSTR_VAL(joined), ZSTR_VAL(old_str), old_size);
-            zend_string_release(old_str);
-        } else {
-            joined = zend_string_extend(old_str, old_size + add, 0);
-        }
-        memcpy(ZSTR_VAL(joined) + old_size, add_ptr, add);
-        ZSTR_VAL(joined)[old_size + add] = '\0';
-        ZVAL_NEW_STR(literal, joined);
-        c->text_ptr = NULL;
-        c->text_len = 0;
-        smart_str_free(&c->textrun);
         return;
     }
 
@@ -325,9 +302,8 @@ static void mda_flush_textrun(mda_ctx *c)
     } else {
         ZVAL_STR(&lit_zv, smart_str_extract(&c->textrun));
     }
-    zval *lit_slot = zend_hash_add_new(Z_ARRVAL(node), mda_key_literal, &lit_zv);
+    zend_hash_add_new(Z_ARRVAL(node), mda_key_literal, &lit_zv);
     mda_append_child(c, &node);
-    top->last_text_lit = lit_slot;
 }
 
 static void mda_append_text(mda_ctx *c, const char *text, size_t size)
@@ -415,7 +391,6 @@ static bool mda_push_ex(mda_ctx *c, zval *node, zval *table_aligns)
     mda_frame *f = &c->stack[++c->depth];
     f->node = *node;
     f->children = NULL;
-    f->last_text_lit = NULL;
     f->table_aligns = table_aligns;
     return true;
 }
@@ -755,7 +730,6 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
     /* stack[0] is the document root. */
     mda_new_node(&c.stack[0].node, MDA_T_document);
     c.stack[0].children = NULL;
-    c.stack[0].last_text_lit = NULL;
     c.stack[0].table_aligns = NULL;
 
     MD_PARSER parser = {
