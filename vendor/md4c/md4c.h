@@ -289,8 +289,6 @@ typedef struct MD_ATTRIBUTE {
     MD_SIZE size;
     const MD_TEXTTYPE* substr_types;
     const MD_OFFSET* substr_offsets;
-    /* mdparser local integration hook: raw text before md4c copies/decodes it. */
-    const MD_CHAR* source_text;
 } MD_ATTRIBUTE;
 
 
@@ -409,6 +407,10 @@ typedef struct MD_BLOCK_BLANK_DETAIL {
 #define MD_FLAG_HIGHLIGHT                   0x200000 /* Enable ==highlight== spans. */
 #define MD_FLAG_PRESERVEBLANKLINES          0x400000 /* Report blank line runs as MD_BLOCK_BLANK. */
 #define MD_FLAG_INSERT                      0x800000 /* Enable insert extension. */
+/* mdparser local integration hook (see vendor/VENDOR.md): every line of a
+ * paragraph starts with one ASCII ';' that blocks block-level syntax; inline
+ * parsing skips it. */
+#define MD_FLAG_LINESENTINEL                0x1000000
 
 #define MD_FLAG_PERMISSIVEAUTOLINKS         (MD_FLAG_PERMISSIVEEMAILAUTOLINKS | MD_FLAG_PERMISSIVEURLAUTOLINKS | MD_FLAG_PERMISSIVEWWWAUTOLINKS)
 #define MD_FLAG_NOHTML                      (MD_FLAG_NOHTMLBLOCKS | MD_FLAG_NOHTMLSPANS)

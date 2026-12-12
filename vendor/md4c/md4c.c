@@ -1590,7 +1590,6 @@ md_build_attribute(MD_CTX* ctx, const CHAR* raw_text, SZ raw_size,
         attr->size = 0;
         attr->substr_offsets = build->trivial_offsets;
         attr->substr_types = build->trivial_types;
-        attr->source_text = raw_text;
         return 0;
     }
 
@@ -1685,8 +1684,6 @@ md_build_attribute(MD_CTX* ctx, const CHAR* raw_text, SZ raw_size,
     attr->size = off;
     attr->substr_offsets = build->substr_offsets;
     attr->substr_types = build->substr_types;
-    /* mdparser local integration hook: preserve provenance through a copy. */
-    attr->source_text = raw_text;
     return 0;
 
 abort:
@@ -5806,6 +5803,19 @@ md_process_leaf_block(MD_CTX* ctx, MD_BLOCK* block)
             break;
 
         default:
+            /* mdparser local integration hook (see vendor/VENDOR.md): the
+             * sentinel did its job during block analysis. Drop it before
+             * inline parsing so links, titles and raw HTML that span lines
+             * parse as they would without it. */
+            if((ctx->parser.flags & MD_FLAG_LINESENTINEL)  &&  block->type == MD_BLOCK_P) {
+                MD_LINE* lines = (MD_LINE*)(block + 1);
+                MD_SIZE i;
+
+                for(i = 0; i < block->n_lines; i++) {
+                    if(lines[i].beg < lines[i].end  &&  CH(lines[i].beg) == _T(';'))
+                        lines[i].beg++;
+                }
+            }
             MD_CHECK(md_process_normal_block_contents(ctx,
                             (const MD_LINE*)(block + 1), block->n_lines));
             break;
@@ -5873,7 +5883,6 @@ md_process_all_blocks(MD_CTX* ctx)
                 det.adm.type.size = adm_substr_offsets[1];
                 det.adm.type.substr_types = adm_substr_types;
                 det.adm.type.substr_offsets = adm_substr_offsets;
-                det.adm.type.source_text = det.adm.type.text;
                 break;
 
             default:

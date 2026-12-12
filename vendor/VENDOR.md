@@ -117,15 +117,15 @@ valid while the unchanged cleanup frees reference definitions, footnotes,
 buffers, marks, block storage, and containers. Standalone md4c builds do not
 define the macro and compile the stock path.
 
-The attribute provenance hook adds `MD_ATTRIBUTE::source_text` in `md4c.h`
-and sets it to the pre-copy `raw_text` in `md_build_attribute`. md4c copies
-attribute text when it contains an entity or backslash escape; the copied
-pointer no longer identifies a line-start sentinel inserted by mdparser's
-`toInlineHtml()` normalization. The HTML renderer checks `source_text` only
-when it points into the normalized input, so attributes built from separate
-scratch buffers are not mistaken for source bytes. The pointer is valid only
-during the callback, like the other `MD_ATTRIBUTE` fields. Re-apply the hook
-on refresh and run `tests/097_inline_attribute_sentinel.phpt`.
+The line-sentinel hook adds `MD_FLAG_LINESENTINEL` in `md4c.h`. Only
+`toInlineHtml()` sets it, after its normalization puts one `;` at the start of
+every retained line so that no line can open a block. In
+`md_process_leaf_block`, after block analysis and reference-definition
+consumption, the hook moves each paragraph line's `beg` past that `;`, so
+inline parsing never sees it. Links, titles, raw HTML and code spans that
+cross an unindented line break then parse as they do in `toHtml()`. Re-apply the hook on
+refresh and run `tests/097_inline_attribute_sentinel.phpt` and
+`tests/115_inline_multiline_constructs.phpt`.
 
 ### Dropped at the `f9e5eb23` refresh
 
@@ -244,7 +244,7 @@ md4c is a small, self-contained library, so a refresh is a drop-in:
    length test, `tests/091_deep_list_blank_scaling.phpt` for bounded
    blank-line container lookup, `tests/096_reference_link_label_marks.phpt`
    for consumed reference-label marks, `tests/097_inline_attribute_sentinel.phpt`
-   for attribute source provenance, `tests/100_html_block_tag_boundaries.phpt`
+   and `tests/115_inline_multiline_constructs.phpt` for the line sentinel, `tests/100_html_block_tag_boundaries.phpt`
    for HTML block starts, `tests/101_two_blank_line_list_item.phpt`
    for list-item blank-line boundaries, and `tests/oom/run.sh` for the
    out-of-memory error paths. Run

@@ -18,7 +18,7 @@ eq("text after a multiline code span", $p->toInlineHtml("`a\nb`;c"), "<code>a b<
 eq("code span nested in emphasis", $p->toInlineHtml("*a\n`b\nc`*"),
     "<em>a\n<code>b c</code></em>");
 eq("backtick fence collapses to a code span", $p->toInlineHtml("```\nnope\n```"),
-    "<code> nope </code>");
+    "<code>nope</code>");
 eq("literal semicolon after a code span", $p->toInlineHtml("`a\nb`\n;lit"),
     "<code>a b</code>\n;lit");
 
