@@ -807,6 +807,23 @@ static void render_smart(mdm_ctx *r, const char *data, size_t size)
         /* Plain run up to the next transformable char; HTML-escape it. */
         size_t beg = i;
         while (i < size) {
+#ifdef MDM_SIMD_SSE2
+            if (size - i >= 16) {
+                __m128i v = _mm_loadu_si128((const __m128i *)(data + i));
+                __m128i markers = _mm_or_si128(
+                    _mm_or_si128(_mm_cmpeq_epi8(v, _mm_set1_epi8('"')),
+                                 _mm_cmpeq_epi8(v, _mm_set1_epi8('\''))),
+                    _mm_or_si128(_mm_cmpeq_epi8(v, _mm_set1_epi8('-')),
+                                 _mm_cmpeq_epi8(v, _mm_set1_epi8('.'))));
+                uint32_t mask = (uint32_t)_mm_movemask_epi8(markers);
+                if (mask == 0) {
+                    i += 16;
+                    continue;
+                }
+                /* Test the first marked byte below, with full input lookahead. */
+                i += mdm_ctz32(mask);
+            } else
+#endif
             if (size - i >= sizeof(uint64_t)) {
                 uint64_t bytes;
                 memcpy(&bytes, data + i, sizeof(bytes));
