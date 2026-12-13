@@ -16,7 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A NUL byte inside inline raw HTML, such as `<span title="a\0b">`, is now replaced with U+FFFD in `toHtml()` and `toInlineHtml()` with `unsafe` enabled and in `toAst()` `html_inline` literals; it was passed through raw. Raw HTML blocks and `toXml()` already replaced it.
 - AST rendering uses less memory for repeated thematic breaks and, with `preserveBlankLines` enabled, blank-line markers. Peak memory for `toAst()` on the `large.md` benchmark corpus dropped from 3,144,016 to 2,579,264 bytes (18%). The returned arrays are unchanged.
-- `toHtml()` and `toInlineHtml()` skip eight-byte chunks of normal text with no dash, period, or quote when smart punctuation is enabled. Rendered output is unchanged.
+- With smart punctuation enabled, `toHtml()` and `toInlineHtml()` scan
+  16 bytes of normal text at a time on SSE2 builds and jump to the first
+  possible dash, period, or quote. Scalar builds retain the eight-byte scan.
+  On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28), rendering a 240-paragraph
+  inventory report with `toHtml()` took 87.45 µs instead of 118.17 µs with
+  identical output.
 - `toInlineHtml()` scans LF-only multiline text faster. Rendered output is unchanged.
 - `toInlineHtml()` uses bounded byte searches for multiline input containing carriage returns. On Linux x86-64, rendering 24 documentation excerpts with CRLF endings went from 2.53 to 2.17 µs per excerpt; with CR-only endings it went from 2.50 to 2.13 µs. Output is unchanged.
 - Six local md4c patches speed up mark collection and analysis, inline analysis of lines with no marks, line classification, NUL replacement, attribute building, and link-destination scanning. Parse events are byte-identical; five of the patches are proposed upstream as mity/md4c#484 to #488.

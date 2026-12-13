@@ -1,5 +1,5 @@
 --TEST--
-Smart punctuation still finds markers at every offset within an eight-byte chunk
+Smart punctuation finds markers at chunk boundaries and in short tails
 --EXTENSIONS--
 mdparser
 --FILE--
@@ -15,13 +15,15 @@ $markers = [
 ];
 
 foreach ($markers as [$source, $rendered]) {
-    for ($offset = 0; $offset < 8; $offset++) {
+    for ($offset = 0; $offset < 16; $offset++) {
         $prefix = str_repeat('a', 16 + $offset);
-        $input = $prefix . $source . ' ending text';
-        $expected = $prefix . $rendered . ' ending text';
-        if ($p->toHtml($input) !== "<p>{$expected}</p>\n"
-            || $p->toInlineHtml($input) !== $expected) {
-            throw new RuntimeException("Incorrect output for {$source} at offset {$offset}");
+        foreach (['', ' ending text with extra letters'] as $tail) {
+            $input = $prefix . $source . $tail;
+            $expected = $prefix . $rendered . $tail;
+            if ($p->toHtml($input) !== "<p>{$expected}</p>\n"
+                || $p->toInlineHtml($input) !== $expected) {
+                throw new RuntimeException("Incorrect output for {$source} at offset {$offset}");
+            }
         }
     }
 }
