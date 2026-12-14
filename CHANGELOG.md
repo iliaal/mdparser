@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- On SSE2 builds, `toXml()` escapes each scanned 16-byte chunk in one pass when the output buffer has room for its worst-case expansion. Rendering a fenced 320-line inventory export took 28.23 µs instead of 34.04 µs on Linux x86-64 (AMD EPYC 9V74), with identical XML.
 - A NUL byte inside inline raw HTML, such as `<span title="a\0b">`, is now replaced with U+FFFD in `toHtml()` and `toInlineHtml()` with `unsafe` enabled and in `toAst()` `html_inline` literals; it was passed through raw. Raw HTML blocks and `toXml()` already replaced it.
 - AST rendering uses less memory for repeated thematic breaks and, with `preserveBlankLines` enabled, blank-line markers. Peak memory for `toAst()` on the `large.md` benchmark corpus dropped from 3,144,016 to 2,579,264 bytes (18%). The returned arrays are unchanged.
 - With smart punctuation enabled, `toHtml()` and `toInlineHtml()` scan

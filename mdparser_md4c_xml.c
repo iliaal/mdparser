@@ -264,7 +264,7 @@ static zend_always_inline void mdx_escape_impl(smart_str *b, const char *s,
         size_t avail = b->a - len;
 
 #ifdef MDX_SIMD_SSE2
-        while (p + 16 <= end && avail >= 22) {
+        while ((size_t)(end - p) >= 16 && avail >= 22) {
             __m128i v = _mm_loadu_si128((const __m128i *)p);
             __m128i c0 = _mm_cmplt_epi8(_mm_xor_si128(v, v_sign), v_c0);
             if (!attr) {
@@ -285,6 +285,27 @@ static zend_always_inline void mdx_escape_impl(smart_str *b, const char *s,
                 p += 16;
                 dst += 16;
                 avail -= 16;
+            } else if (avail >= 96) {
+                /* Reuse the mask when all 16 bytes can expand to six
+                 * bytes each. A replacement scalar may cross the chunk. */
+                size_t offset = 0;
+                char *start = dst;
+                do {
+                    size_t k = mdx_ctz32(mask);
+                    memcpy(dst, p + offset, k - offset);
+                    dst += k - offset;
+                    size_t consumed;
+                    dst = mdx_emit_escaped_byte(dst, p + k, end, attr, &consumed);
+                    offset = k + consumed;
+                    mask &= offset < 16 ? UINT32_MAX << offset : 0;
+                } while (mask);
+                if (offset < 16) {
+                    memcpy(dst, p + offset, 16 - offset);
+                    dst += 16 - offset;
+                    offset = 16;
+                }
+                p += offset;
+                avail -= (size_t)(dst - start);
             } else {
                 size_t k = mdx_ctz32(mask);
                 if (k > 0) {
