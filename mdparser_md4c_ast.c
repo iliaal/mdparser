@@ -75,10 +75,14 @@ typedef struct {
     zval leaf_thematic_break;
     zval leaf_blank;
     zval leaf_empty_cell;
+    bool share_single_text;
+    unsigned single_text_count;
+    uint64_t single_text_mask[2];
     int error;
-    /* Placed last so entry initializes only the small header via offsetof
-     * instead of zeroing the full 1000-frame stack on every parse. */
+    /* Entry initializes only the header, not the stack or text cache. */
     mda_frame stack[MDPARSER_MAX_AST_DEPTH];
+    zval single_text[128];       /* only indexed after initialization */
+    unsigned char single_text_used[128];
 } mda_ctx;
 
 /* "type", "children", and the node-type values are interned once at MINIT
@@ -280,6 +284,30 @@ static void mda_append_text_raw(mda_ctx *c, const char *text, size_t size)
     smart_str_appendl(&c->textrun, text, size);
 }
 
+static void mda_copy_single_text(mda_ctx *c, zval *out, unsigned char byte)
+{
+    uint64_t bit = UINT64_C(1) << (byte % 64);
+    uint64_t *mask = &c->single_text_mask[byte / 64];
+    zval *cached = &c->single_text[byte];
+    if (!(*mask & bit)) {
+        ZVAL_UNDEF(cached);
+        *mask |= bit;
+        c->single_text_used[c->single_text_count++] = byte;
+        mda_new_node(cached, MDA_T_text);
+        zval literal;
+        ZVAL_CHAR(&literal, byte);
+        mda_kzval(cached, mda_key_literal, &literal);
+    }
+    ZVAL_COPY(out, cached);
+}
+
+static void mda_release_single_text(mda_ctx *c)
+{
+    for (unsigned i = 0; i < c->single_text_count; i++) {
+        zval_ptr_dtor(&c->single_text[c->single_text_used[i]]);
+    }
+}
+
 /* Materialize staged text fragments as a new text node on the current top
  * node. Call before any structural mutation (push/pop/non-text node) and at
  * end of parse. After each flush the same children list next gets a non-text
@@ -293,6 +321,13 @@ static void mda_flush_textrun(mda_ctx *c)
     }
 
     zval node;
+    if (c->share_single_text && c->text_ptr && c->text_len == 1 && (unsigned char)*c->text_ptr < 128) {
+        mda_copy_single_text(c, &node, (unsigned char)*c->text_ptr);
+        c->text_ptr = NULL;
+        c->text_len = 0;
+        mda_append_child(c, &node);
+        return;
+    }
     zval lit_zv;
     mda_new_node(&node, MDA_T_text);
     if (c->text_ptr) {
@@ -725,6 +760,8 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
 {
     mda_ctx c;
     memset(&c, 0, offsetof(mda_ctx, stack));
+    /* Small excerpts rarely repeat enough one-byte leaves to amortize sharing. */
+    c.share_single_text = len >= 1024;
     c.wikilinks_enabled = (parser_flags & MD_FLAG_WIKILINKS) != 0;
 
     /* stack[0] is the document root. */
@@ -768,6 +805,7 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
     zval_ptr_dtor(&c.leaf_empty_cell);
 
     if (UNEXPECTED(bailed_out)) {
+        mda_release_single_text(&c);
         if (owned) efree((void *)use_src);
         smart_str_free(&c.textrun);
         for (int i = 0; i <= c.depth; i++) {
@@ -777,6 +815,7 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
     }
 
     if (UNEXPECTED(c.error != MDA_OK || rc != 0 || c.depth != 0)) {
+        mda_release_single_text(&c);
         if (owned) efree((void *)use_src);
         if (c.error == MDA_OK) {
             c.error = (limit_exceeded || alloc_failed) ? MDA_ERR_MEMORY : MDA_ERR_PARSE;
@@ -791,6 +830,7 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
     }
     /* Trailing text run may borrow from use_src; flush before freeing it. */
     mda_flush_textrun(&c);
+    mda_release_single_text(&c);
     if (owned) efree((void *)use_src);
     smart_str_free(&c.textrun);
     *status = MDA_OK;
