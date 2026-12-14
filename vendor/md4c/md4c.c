@@ -1647,6 +1647,33 @@ md_build_attribute(MD_CTX* ctx, const CHAR* raw_text, SZ raw_size,
         off = 0;
 
         while(raw_off < raw_size) {
+            /* mdparser local patch (performance; see vendor/VENDOR.md): copy
+             * each run of bytes other than '\\', '&', and '\0' with one
+             * memcpy() instead of one byte per loop iteration. */
+            OFF run_end = raw_off;
+#ifndef MD4C_USE_UTF16
+            while(raw_size - run_end >= 8) {
+                uint64_t w;
+                memcpy(&w, raw_text + run_end, 8);
+                if(MD_SWAR_HASZERO(w) |
+                   MD_SWAR_HASZERO(w ^ 0x5c5c5c5c5c5c5c5cULL) |
+                   MD_SWAR_HASZERO(w ^ 0x2626262626262626ULL))
+                    break;
+                run_end += 8;
+            }
+#endif
+            while(run_end < raw_size  &&
+                  !ISANYOF3_(raw_text[run_end], _T('\\'), _T('&'), _T('\0')))
+                run_end++;
+            if(run_end > raw_off) {
+                if(build->substr_count == 0  ||  build->substr_types[build->substr_count-1] != MD_TEXT_NORMAL)
+                    MD_CHECK(md_build_attr_append_substr(ctx, build, MD_TEXT_NORMAL, off));
+                memcpy(build->text + off, raw_text + raw_off, (run_end - raw_off) * sizeof(CHAR));
+                off += run_end - raw_off;
+                raw_off = run_end;
+                continue;
+            }
+
             if(raw_text[raw_off] == _T('\0')) {
                 MD_CHECK(md_build_attr_append_substr(ctx, build, MD_TEXT_NULLCHAR, off));
                 memcpy(build->text + off, raw_text + raw_off, sizeof(CHAR));

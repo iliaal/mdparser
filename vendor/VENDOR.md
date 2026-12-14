@@ -80,6 +80,9 @@ semantics or allocation lifecycles (all validated by `tests/oom/run.sh`):
   a `raw_size == 0` fast path, uses an 8-byte SWAR scan for `'\\'`, `'&'`, and
   `'\0'` on 8-bit builds, and avoids redundant zero-initialization of
   `MD_ATTRIBUTE_BUILD` while preserving `md_free_attribute()` safety on abort.
+  When an attribute does contain one of those bytes, a local addition (not in
+  #487) copies each run of other bytes with one `memcpy()` instead of one byte
+  per loop iteration; on 8-bit builds the same SWAR test finds the run's end.
 - **Table-driven 4-wide skip in `md_is_link_destination_B()`** (mity/md4c#488):
   Reduces branch density across ordinary URL runs on 8-bit builds.
 
