@@ -99,11 +99,22 @@ appears when the document contains at least one block.
 
 ### `item`
 
-List item. Container for whatever blocks appear inside it (usually a
-paragraph, sometimes nested lists or code blocks).
+List item. Container for the blocks inside it, such as paragraphs, nested
+lists, or code blocks. In a tight list (`list_tight` is `true`), md4c drops
+the wrapper of each paragraph that sits directly in the item, so that text
+appears as inline nodes in the item's `children`, next to any nested
+blocks. Paragraphs inside a nested `block_quote` or `admonition` keep their
+`paragraph` node. In a loose list, each paragraph directly in an item keeps
+its `paragraph` node.
 
 ```php
-['type' => 'item', 'children' => [...]]
+// "- one\n- two\n" (tight): text directly in the item
+['type' => 'item', 'children' => [['type' => 'text', 'literal' => 'one']]]
+
+// "- one\n\n- two\n" (loose): text inside a paragraph
+['type' => 'item', 'children' => [
+    ['type' => 'paragraph', 'children' => [['type' => 'text', 'literal' => 'one']]],
+]]
 ```
 
 ### `code_block`
@@ -253,16 +264,15 @@ GFM rows.
 ### `tasklist`
 
 A GFM task list item. Appears as a child of a `list` node, in place of
-a regular `item`.
+a regular `item`, and its children follow the same tight and loose list
+rule as `item`. For `- [ ] todo` in a tight list:
 
 ```php
 [
     'type' => 'tasklist',
     'checked' => false,         // or true for `- [x]`
     'children' => [
-        ['type' => 'paragraph', 'children' => [
-            ['type' => 'text', 'literal' => 'todo'],
-        ]],
+        ['type' => 'text', 'literal' => 'todo'],
     ],
 ]
 ```
