@@ -126,6 +126,19 @@ var_dump($def['literal']);
 // md4c does not wrap a single-line footnote definition in a paragraph,
 // so the note text is a direct child of footnote_definition.
 var_dump($def['children'][0]['literal']);
+// Tight list items hold their text directly; loose list items keep the
+// paragraph wrapper. A block quote inside a tight item keeps its paragraph.
+$ast = $p->toAst("- one\n- two\n");
+var_dump($ast['children'][0]['children'][0]['children'][0]['type']);
+$ast = $p->toAst("- [ ] todo\n");
+var_dump($ast['children'][0]['children'][0]['children'][0]['type']);
+$ast = $p->toAst("- one\n\n- two\n");
+var_dump($ast['children'][0]['children'][0]['children'][0]['type']);
+$ast = $p->toAst("- > q\n- r\n");
+var_dump($ast['children'][0]['children'][0]['children'][0]['children'][0]['type']);
+$ap = new MdParser\Parser(new MdParser\Options(admonitions: true));
+$ast = $ap->toAst("- > [!NOTE]\n  > body\n- r\n");
+var_dump($ast['children'][0]['children'][0]['children'][0]['children'][0]['type']);
 ?>
 --EXPECT--
 string(8) "document"
@@ -184,3 +197,8 @@ string(1) "1"
 string(19) "footnote_definition"
 string(1) "1"
 string(8) "the note"
+string(4) "text"
+string(4) "text"
+string(9) "paragraph"
+string(9) "paragraph"
+string(9) "paragraph"
