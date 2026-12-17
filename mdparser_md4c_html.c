@@ -1124,13 +1124,8 @@ static void mdm_emit_heading_open(mdm_ctx *r, int level)
     static const char h_open[6][5] = {
         "<h1>", "<h2>", "<h3>", "<h4>", "<h5>", "<h6>"
     };
-    if (EXPECTED(level >= 1 && level <= 6)) {
-        out_append(r, h_open[level - 1], 4);
-    } else {
-        OUT_LIT(r, "<h");
-        smart_str_append_unsigned(r->cur, (zend_ulong)level);
-        OUT_LIT(r, ">");
-    }
+    ZEND_ASSERT(level >= 1 && level <= 6);
+    out_append(r, h_open[level - 1], 4);
 }
 
 static void mdm_emit_heading_open_id(mdm_ctx *r, int level)
@@ -1140,13 +1135,8 @@ static void mdm_emit_heading_open_id(mdm_ctx *r, int level)
         "<h3 id=\"user-content-", "<h4 id=\"user-content-",
         "<h5 id=\"user-content-", "<h6 id=\"user-content-"
     };
-    if (EXPECTED(level >= 1 && level <= 6)) {
-        out_append(r, h_open_id[level - 1], 21);
-    } else {
-        OUT_LIT(r, "<h");
-        smart_str_append_unsigned(r->cur, (zend_ulong)level);
-        OUT_LIT(r, " id=\"user-content-");
-    }
+    ZEND_ASSERT(level >= 1 && level <= 6);
+    out_append(r, h_open_id[level - 1], 21);
 }
 
 static void mdm_emit_heading_close(mdm_ctx *r, int level)
@@ -1154,13 +1144,8 @@ static void mdm_emit_heading_close(mdm_ctx *r, int level)
     static const char h_close[6][7] = {
         "</h1>\n", "</h2>\n", "</h3>\n", "</h4>\n", "</h5>\n", "</h6>\n"
     };
-    if (EXPECTED(level >= 1 && level <= 6)) {
-        out_append(r, h_close[level - 1], 6);
-    } else {
-        OUT_LIT(r, "</h");
-        smart_str_append_unsigned(r->cur, (zend_ulong)level);
-        OUT_LIT(r, ">\n");
-    }
+    ZEND_ASSERT(level >= 1 && level <= 6);
+    out_append(r, h_close[level - 1], 6);
 }
 
 static int render_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)

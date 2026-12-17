@@ -508,13 +508,8 @@ static int mdx_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
                 "<heading level=\"5\">\n", "<heading level=\"6\">\n"
             };
             unsigned lvl = ((MD_BLOCK_H_DETAIL *)detail)->level;
-            if (EXPECTED(lvl >= 1 && lvl <= 6)) {
-                mdx_indent_appendl(c, h_open[lvl - 1], sizeof("<heading level=\"1\">\n") - 1);
-            } else {
-                X_IND_LIT(c, "<heading level=\"");
-                smart_str_append_unsigned(&c->out, lvl);
-                X_LIT(c, "\">\n");
-            }
+            ZEND_ASSERT(lvl >= 1 && lvl <= 6);
+            mdx_indent_appendl(c, h_open[lvl - 1], sizeof("<heading level=\"1\">\n") - 1);
             c->depth++;
             break;
         }
