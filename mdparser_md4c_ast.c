@@ -75,9 +75,14 @@ typedef struct {
     zval leaf_thematic_break;
     zval leaf_blank;
     zval leaf_empty_cell;
-    bool share_single_text;
+    bool share_text;
     unsigned single_text_count;
     uint64_t single_text_mask[2];
+    /* Borrowed from text nodes already appended to this result. */
+    struct {
+        zend_string *literal;
+        zend_array *node;
+    } short_text[16];
     int error;
     /* Entry initializes only the header, not the stack or text cache. */
     mda_frame stack[MDPARSER_MAX_AST_DEPTH];
@@ -308,6 +313,33 @@ static void mda_release_single_text(mda_ctx *c)
     }
 }
 
+static void mda_append_short_text(mda_ctx *c)
+{
+    const char *text = c->text_ptr;
+    size_t len = c->text_len;
+    size_t slot = ((unsigned char) text[0] ^ (unsigned char) text[len / 2]
+        ^ (unsigned char) text[len - 1] ^ len) & 15;
+    zend_string *cached = c->short_text[slot].literal;
+    zval node;
+
+    if (cached && ZSTR_LEN(cached) == len && memcmp(ZSTR_VAL(cached), text, len) == 0) {
+        zend_array *array = c->short_text[slot].node;
+        GC_ADDREF(array);
+        ZVAL_ARR(&node, array);
+        mda_append_child(c, &node);
+    } else {
+        zval literal;
+        mda_new_node(&node, MDA_T_text);
+        ZVAL_STRINGL(&literal, text, len);
+        mda_kzval(&node, mda_key_literal, &literal);
+        mda_append_child(c, &node);
+        c->short_text[slot].literal = Z_STR(literal);
+        c->short_text[slot].node = Z_ARR(node);
+    }
+    c->text_ptr = NULL;
+    c->text_len = 0;
+}
+
 /* Materialize staged text fragments as a new text node on the current top
  * node. Call before any structural mutation (push/pop/non-text node) and at
  * end of parse. After each flush the same children list next gets a non-text
@@ -321,11 +353,15 @@ static void mda_flush_textrun(mda_ctx *c)
     }
 
     zval node;
-    if (c->share_single_text && c->text_ptr && c->text_len == 1 && (unsigned char)*c->text_ptr < 128) {
+    if (c->share_text && c->text_ptr && c->text_len == 1 && (unsigned char)*c->text_ptr < 128) {
         mda_copy_single_text(c, &node, (unsigned char)*c->text_ptr);
         c->text_ptr = NULL;
         c->text_len = 0;
         mda_append_child(c, &node);
+        return;
+    }
+    if (c->share_text && c->text_ptr && c->text_len - 2 <= 6) {
+        mda_append_short_text(c);
         return;
     }
     zval lit_zv;
@@ -760,8 +796,8 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
 {
     mda_ctx c;
     memset(&c, 0, offsetof(mda_ctx, stack));
-    /* Small excerpts rarely repeat enough one-byte leaves to amortize sharing. */
-    c.share_single_text = len >= 1024;
+    /* Small excerpts rarely repeat enough text leaves to amortize sharing. */
+    c.share_text = len >= 1024;
     c.wikilinks_enabled = (parser_flags & MD_FLAG_WIKILINKS) != 0;
 
     /* stack[0] is the document root. */
