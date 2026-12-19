@@ -67,10 +67,10 @@ function stoppedAtLimit(string $output, int $memoryLimit): bool {
 }
 
 $limit = 128 * 1024 * 1024;
-// Populate the one-byte leaf cache, then use longer text to ensure this
-// fixture still crosses the limit when repeated single-byte leaves share nodes.
+// Populate both text caches, then repeat a nine-byte literal outside
+// the short-text cache so the parse still crosses the memory limit.
 $output = runBailout($module, $limit,
-    '$p=new MdParser\\Parser; $p->toAst("*x* *x* " . str_repeat("*word* ",128*1024));');
+    '$p=new MdParser\\Parser; $p->toAst("*x* *x* *ready* *ready* " . str_repeat("*inventory* ",128*1024));');
 
 echo (str_contains($output, 'Allowed memory size') ? "OK" : "FAIL"),
     ": memory bailout reproduced\n";
