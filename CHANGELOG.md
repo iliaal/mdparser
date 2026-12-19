@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For inputs of at least 1 KiB, `toAst()` can reuse table cells containing
+  only a repeated single-chunk text run of 1–8 bytes. A 260-row, 12-column
+  inventory table used 1,241,712 instead of 2,676,216 bytes of incremental
+  peak PHP memory and parsed in 0.448 instead of 0.550 ms (AMD EPYC 9V74
+  Linux x86-64, PHP 8.4.28). Returned arrays are unchanged.
 - For inputs of at least 1 KiB, `toAst()` can share text nodes for identical
   single-chunk runs of 2–8 bytes within the same parse. A 1,000-row inventory
   table with repeated shipment statuses and warehouses used 3,015,368 bytes
