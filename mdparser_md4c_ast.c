@@ -83,6 +83,11 @@ typedef struct {
         zend_string *literal;
         zend_array *node;
     } short_text[16];
+    /* Also borrowed from nodes retained by this parse. */
+    struct {
+        zend_string *literal;
+        zend_array *node;
+    } short_cell[32];
     int error;
     /* Entry initializes only the header, not the stack or text cache. */
     mda_frame stack[MDPARSER_MAX_AST_DEPTH];
@@ -471,6 +476,35 @@ static zend_always_inline bool mda_push(mda_ctx *c, zval *node)
     return mda_push_ex(c, node, NULL);
 }
 
+/* A cell with one borrowed plain-text run and no materialized children
+ * has the same shape as any other cell containing those bytes. */
+static void mda_share_short_cell(mda_ctx *c)
+{
+    mda_frame *f = &c->stack[c->depth];
+    size_t len = c->text_len;
+    if (!c->share_text || f->children || c->textrun.s || !c->text_ptr
+        || len == 0 || len > 8) {
+        return;
+    }
+    const unsigned char *text = (const unsigned char *) c->text_ptr;
+    size_t slot = (text[0] ^ (text[len / 2] * 3u) ^ text[len - 1] ^ len) & 31;
+    zend_string *cached = c->short_cell[slot].literal;
+    if (cached && ZSTR_LEN(cached) == len && memcmp(ZSTR_VAL(cached), text, len) == 0) {
+        zval_ptr_dtor(&f->node);
+        zend_array *node = c->short_cell[slot].node;
+        GC_ADDREF(node);
+        ZVAL_ARR(&f->node, node);
+        c->text_ptr = NULL;
+        c->text_len = 0;
+        return;
+    }
+    mda_flush_textrun(c);
+    zval *child = zend_hash_index_find(f->children, 0);
+    zval *literal = zend_hash_find(Z_ARRVAL_P(child), mda_key_literal);
+    c->short_cell[slot].literal = Z_STR_P(literal);
+    c->short_cell[slot].node = Z_ARRVAL(f->node);
+}
+
 /* Pop the top node and append it to its parent. */
 static bool mda_pop(mda_ctx *c)
 {
@@ -655,6 +689,10 @@ static int mda_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
         case MD_BLOCK_THEAD: c->in_thead--; return 0;
         case MD_BLOCK_TBODY:
         case MD_BLOCK_FOOTNOTE_DEF_SECTION: return 0;
+        case MD_BLOCK_TH:
+        case MD_BLOCK_TD:
+            mda_share_short_cell(c);
+            return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
         case MD_BLOCK_CODE:
         case MD_BLOCK_HTML:
             mda_finish_literal(c);

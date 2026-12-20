@@ -79,10 +79,13 @@ echo (stoppedAtLimit($output, $limit) ? "OK" : "FAIL"),
 echo (!str_contains($output, 'LeakSanitizer: detected memory leaks') ? "OK" : "FAIL"),
     ": md4c context allocations released\n";
 
+// Keep the short-cell cache populated through the header and first row.
+// Longer inventory labels then keep the AST table above the test limit,
+// independent of whether repeated short cells are shared.
 $limit = 32 * 1024 * 1024;
 $output = runBailout($module, $limit,
     '$n=5000;$s="|".str_repeat("a|",$n)."\\n|".str_repeat("-|",$n)."\\n"'
-    . '.str_repeat("|".str_repeat("x|",$n)."\\n",10);'
+    . '.("|".str_repeat("x|",$n)."\\n").str_repeat("|".str_repeat("inventory|",$n)."\\n",9);'
     . '(new MdParser\\Parser)->toAst($s);');
 echo (str_contains($output, 'Allowed memory size') ? "OK" : "FAIL"),
     ": table memory bailout reproduced\n";
