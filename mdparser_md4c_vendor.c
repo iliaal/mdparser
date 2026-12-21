@@ -52,7 +52,7 @@ struct mdparser_md4c_alloc_tracker {
     size_t arena_cap;
     size_t live;        /* bytes charged to the parse budget, headers included */
     /* 0 = unlimited. With the limit off, 256 MiB of bracket-heavy input
-     * can ask libc for about 19-22 GiB; keep a limit for untrusted
+     * can ask libc for about 18-26 GiB; keep a limit for untrusted
      * input in long-lived workers. */
     size_t limit;
     bool exceeded;      /* refused by the parse_memory_limit budget */

@@ -254,9 +254,9 @@ Each side has its own bound:
 
 `mdparser.parse_memory_limit` caps the tracked size of the allocations a
 single parse holds live at once: the bytes md4c requests plus the registry
-header each allocation carries. It is not a hard cap on the libc working set. In measured release builds, `[`-dense input used about 76-87 bytes of
-md4c state per input byte, and `>`-dense input about 45-52 bytes of container
-and block records. Without a parse budget, a 16 MiB `[`-dense input can request
+header each allocation carries. It is not a hard cap on the libc working set. Measured on x86-64, `[`-dense input needed 73-105 bytes of tracked
+md4c state per input byte, and `>`-dense input 52-67 bytes of container
+and block records, varying with input size. Without a parse budget, a 16 MiB `[`-dense input can request
 more than 1 GiB of libc memory that `memory_limit` never sees. When a parse
 crosses the limit, the allocation is refused, md4c unwinds, and you get
 `MdParser\Exception` with the message
