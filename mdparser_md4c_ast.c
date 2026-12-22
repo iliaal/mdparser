@@ -37,6 +37,7 @@
 #define MDA_ERR_MEMORY 3
 #define MDA_ERR_CELLS  4
 #define MDA_MAX_TABLE_CELLS 65536
+#define MDA_SHARED_TEXT_MAX 24
 
 const char *mdparser_md4c_ast_status_message(int status)
 {
@@ -365,7 +366,7 @@ static void mda_flush_textrun(mda_ctx *c)
         mda_append_child(c, &node);
         return;
     }
-    if (c->share_text && c->text_ptr && c->text_len - 2 <= 6) {
+    if (c->share_text && c->text_ptr && c->text_len - 2 <= MDA_SHARED_TEXT_MAX - 2) {
         mda_append_short_text(c);
         return;
     }
@@ -483,7 +484,7 @@ static void mda_share_short_cell(mda_ctx *c)
     mda_frame *f = &c->stack[c->depth];
     size_t len = c->text_len;
     if (!c->share_text || f->children || c->textrun.s || !c->text_ptr
-        || len == 0 || len > 8) {
+        || len == 0 || len > MDA_SHARED_TEXT_MAX) {
         return;
     }
     const unsigned char *text = (const unsigned char *) c->text_ptr;
