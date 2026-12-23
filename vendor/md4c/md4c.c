@@ -1313,7 +1313,10 @@ md_is_html_comment(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines, OFF beg, 
 
     MD_ASSERT(CH(beg) == _T('<'));
 
-    if(off + 4 >= lines[0].end)
+    /* mdparser local patch (see vendor/VENDOR.md): '>' instead of '>=' in this
+     * check and in the one below for "<?", so that the opener can be the last
+     * thing on its line. */
+    if(off + 4 > lines[0].end)
         return false;
     if(CH(off+1) != _T('!')  ||  CH(off+2) != _T('-')  ||  CH(off+3) != _T('-'))
         return false;
@@ -1331,7 +1334,7 @@ md_is_html_processing_instruction(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_l
 {
     OFF off = beg;
 
-    if(off + 2 >= lines[0].end)
+    if(off + 2 > lines[0].end)
         return false;
     if(CH(off+1) != _T('?'))
         return false;
@@ -6527,8 +6530,10 @@ md_is_html_block_start_condition(MD_CTX* ctx, OFF beg)
         }
     }
 
-    /* Check for type 2: <!-- */
-    if(off + 3 < ctx->size  &&  CH(off) == _T('!')  &&  CH(off+1) == _T('-')  &&  CH(off+2) == _T('-'))
+    /* Check for type 2: <!--
+     * mdparser local patch (see vendor/VENDOR.md): '<=' instead of '<', so
+     * that the opener can end the document. */
+    if(off + 3 <= ctx->size  &&  CH(off) == _T('!')  &&  CH(off+1) == _T('-')  &&  CH(off+2) == _T('-'))
         return 2;
 
     /* Check for type 3: <? */
@@ -6800,6 +6805,14 @@ md_leave_child_containers(MD_CTX* ctx, int n_keep)
 
 abort:
     return ret;
+}
+
+static bool
+md_is_blank_to_eol(MD_CTX* ctx, OFF off)
+{
+    while(off < ctx->size  &&  ISBLANK(off))
+        off++;
+    return (off >= ctx->size  ||  ISNEWLINE(off));
 }
 
 static int
@@ -7137,8 +7150,10 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
         if(line->indent < ctx->code_indent_offset  &&
            md_is_container_mark(ctx, line->indent, off, &off, &container))
         {
+            /* mdparser local patch (see vendor/VENDOR.md): skip the blanks after
+             * the mark, so that trailing spaces do not hide an empty item. */
             if(pivot_line->type == MD_LINE_TEXT  &&  n_parents == ctx->n_containers  &&
-                        (off >= ctx->size || ISNEWLINE(off))  &&  container.ch != _T('>'))
+                        container.ch != _T('>')  &&  md_is_blank_to_eol(ctx, off))
             {
                 /* Noop. List mark followed by a blank line cannot interrupt a paragraph. */
             } else if(pivot_line->type == MD_LINE_TEXT  &&  n_parents == ctx->n_containers  &&
@@ -7207,8 +7222,10 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
             }
         }
 
-        /* Check for start of raw HTML block. */
-        if(off < ctx->size  &&  CH(off) == _T('<')
+        /* Check for start of raw HTML block.
+         * mdparser local patch (see vendor/VENDOR.md): only with less than a
+         * code block's indentation; a deeper line continues the paragraph. */
+        if(line->indent < ctx->code_indent_offset  &&  off < ctx->size  &&  CH(off) == _T('<')
             &&  !(ctx->parser.flags & MD_FLAG_NOHTMLBLOCKS))
         {
             ctx->html_block_type = md_is_html_block_start_condition(ctx, off);
@@ -7230,8 +7247,11 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
             }
         }
 
-        /* Check for table underline. */
+        /* Check for table underline.
+         * mdparser local patch (see vendor/VENDOR.md): same indentation limit
+         * as for the raw HTML block above. */
         if((ctx->parser.flags & MD_FLAG_TABLES)  &&  pivot_line->type == MD_LINE_TEXT
+            &&  line->indent < ctx->code_indent_offset
             &&  off < ctx->size  &&  ISANYOF3(off, _T('|'), _T('-'), _T(':'))
             &&  n_parents == ctx->n_containers)
         {

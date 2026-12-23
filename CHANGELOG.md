@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `toHtml()` and `toInlineHtml()` preserve brackets around IPv6 hosts in link and image URLs. Brackets in paths, queries, and fragments remain percent-encoded.
+- A line that starts with an HTML tag, comment or other raw HTML block opener and is indented four or more columns no longer ends the paragraph above it. Markdown after it, such as `*emphasis*`, is parsed again. With `noIndentedCodeBlocks` enabled, such a line still ends the paragraph.
+- A table delimiter row indented four or more columns no longer turns the paragraph line above it into a table, as in cmark-gfm.
+- An empty list item with spaces or tabs after its marker, such as `1. `, no longer ends the paragraph above it.
+- Inline `<!--` and `<?` at the end of a line now open raw HTML that closes on a later line. Such a multi-line comment was shown as text with `unsafe` enabled, and `toAst()` and `toXml()` reported it as text.
+- `<!--` as the last bytes of a document starts an HTML block instead of a paragraph.
 - `toInlineHtml()` now parses a link or image title or closing `)` on a later line, a raw HTML tag whose attributes continue on the next line, emphasis delimiters at the start of a line, and the edge spaces of a multiline code span the same way `toHtml()` does when those lines are not indented. Its per-line `;` sentinel broke them.
 
 ### Changed
