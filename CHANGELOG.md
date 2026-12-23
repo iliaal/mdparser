@@ -45,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - md4c copies plain byte runs in one `memcpy()` when an attribute, such as a link destination or title, contains `&`, `\` or NUL; an attribute without them, such as `?q=one`, already reused the input and is unchanged. A 300-item list of links whose query strings hold `&` rendered by `toHtml()` in 208 µs instead of 260 µs (20% less time, median of 7 runs of 41 rounds of 200 calls) on Linux x86-64 (Intel Xeon Processor @ 2.30GHz). Output is unchanged.
 - `toHtml()`, `toInlineHtml()`, `toXml()`, and `toAst()` do less work per call: small documents parse in a stack arena instead of the heap, HTML, URL, and XML escaping scan 16 bytes at a time with SSE2 or NEON, and `Options` and `Parser` read their properties through offsets cached at startup. Output and `mdparser.parse_memory_limit` accounting are unchanged.
 - With `headingAnchors` enabled, `toHtml()` writes the initial ASCII portion of each heading slug into its reserved buffer. A 1,000-heading generated reference index rendered in 314 µs instead of 372 µs (16% faster, median) on Linux x86-64. Rendered output is unchanged.
+- For inputs of at least 1 KiB, `toAst()` reuses identical decoded
+  attribute strings of 32–256 bytes within one parse while the matching
+  cache entry remains in its slot. A 400-row shipment-reference table with
+  two recurring URLs and titles used 1,637,568 instead of 1,944,000 bytes
+  of incremental peak PHP memory (AMD EPYC 9V74 Linux x86-64, PHP 8.4.28).
+  Returned arrays are unchanged; elapsed time did not clearly change.
 - `toAst()` shares the node for empty GFM table cells, including padded cells. A 1,000-row inventory table with five empty cells per row used 5,502,320 bytes of peak PHP memory before and 3,622,696 bytes after on Linux x86-64. Returned arrays are unchanged.
 - On x86 builds with SSE2, HTML escaping finishes each scanned 16-byte chunk when the output buffer can hold its worst-case expansion. Rendering a fenced 320-line XML export with `toHtml()` took 29.46 µs instead of 41.73 µs on Linux x86-64 (AMD EPYC 9V74). Rendered output is unchanged.
 
