@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `toHtml()` and `toInlineHtml()` preserve brackets around IPv6 hosts in link and image URLs. Brackets in paths, queries, and fragments remain percent-encoded.
 - `toInlineHtml()` now parses a link or image title or closing `)` on a later line, a raw HTML tag whose attributes continue on the next line, emphasis delimiters at the start of a line, and the edge spaces of a multiline code span the same way `toHtml()` does when those lines are not indented. Its per-line `;` sentinel broke them.
+- With `smart` enabled, `toHtml()` and `toInlineHtml()` keep backslash-escaped quotes straight: `5\'10\"` renders as `5'10&quot;`, not `5’10”`.
 
 ### Changed
 
