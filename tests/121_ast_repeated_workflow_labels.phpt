@@ -27,22 +27,37 @@ if ($rows[8]['children'][0]['children'][0]['literal'] !== 'Awaiting collection'
 }
 unset($rows, $ast);
 foreach (['table', 'text'] as $mode) {
-    $retained = [];
-    foreach ([true, false] as $repeat) {
-        $doc = $mode === 'table' ? "| Status |\n| --- |\n" : '';
-        for ($i = 0; $i < 256; $i++) {
-            $label = $repeat ? 'Awaiting collection' : sprintf('Awaiting collect%03d', $i);
-            $doc .= $mode === 'table' ? "| $label |\n" : "**$label**\n\n";
+    foreach ([19, 24, 25] as $length) {
+        $retained = [];
+        foreach ([true, false] as $repeat) {
+            $doc = $mode === 'table' ? "| Status |\n| --- |\n" : '';
+            $prefix = str_pad('Status', $length - 3, 'x');
+            for ($i = 0; $i < 256; $i++) {
+                $label = $prefix . sprintf('%03d', $repeat ? 0 : $i);
+                $doc .= $mode === 'table' ? "| $label |\n" : "**$label**\n\n";
+            }
+            if (strlen($doc) < 1024 || strlen($label) !== $length) {
+                throw new RuntimeException('Invalid memory fixture');
+            }
+            $before = memory_get_usage();
+            $ast = $p->toAst($doc);
+            $retained[] = memory_get_usage() - $before;
+            $nodes = $mode === 'table' ? $ast['children'][0]['children'] : $ast['children'];
+            if (count($nodes) !== 256 + ($mode === 'table' ? 1 : 0)) {
+                throw new RuntimeException('Missing memory fixture nodes');
+            }
+            unset($nodes, $ast);
         }
-        $before = memory_get_usage();
-        $ast = $p->toAst($doc);
-        $retained[] = memory_get_usage() - $before;
-        unset($ast);
-    }
-    // Table reuse must save more than sharing the text node alone.
-    $ratio = $mode === 'table' ? 0.55 : 0.85;
-    if ($retained[1] > 0 && $retained[0] >= $retained[1] * $ratio) {
-        throw new RuntimeException("$mode labels did not share their storage");
+        // Table reuse must save more than sharing the text node alone.
+        $ratio = $mode === 'table' ? 0.55 : 0.85;
+        if ($retained[1] > 0) {
+            if ($length <= 24 && $retained[0] >= $retained[1] * $ratio) {
+                throw new RuntimeException("$mode $length-byte labels did not share their storage");
+            }
+            if ($length === 25 && $retained[0] < $retained[1] * 0.95) {
+                throw new RuntimeException("$mode $length-byte labels unexpectedly shared their storage");
+            }
+        }
     }
 }
 echo "OK\n";
