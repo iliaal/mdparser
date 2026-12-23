@@ -15,22 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- For inputs of at least 1 KiB, `toAst()` extends reuse of single-chunk text
-  runs and table cells containing only such text from 8 to 24 bytes. An 800-row, six-column inventory
+- For inputs of at least 1 KiB, `toAst()` shares nodes for repeated
+  single-byte ASCII text. Within the same parse, it also reuses identical
+  single-chunk text runs of 2–24 bytes and table cells containing only
+  identical single-chunk text runs of 1–24 bytes while the matching entry
+  remains in its respective cache slot. An 800-row, six-column inventory
   table with repeated workflow labels used 1,816,008 instead of 4,562,968
   bytes of incremental peak PHP memory (AMD EPYC 9V74 Linux x86-64,
-  PHP 8.4.28). Returned arrays are unchanged.
-- For inputs of at least 1 KiB, `toAst()` can reuse table cells containing
-  only a repeated single-chunk text run of 1–8 bytes. A 260-row, 12-column
-  inventory table used 1,241,712 instead of 2,676,216 bytes of incremental
-  peak PHP memory and parsed in 0.448 instead of 0.550 ms (AMD EPYC 9V74
-  Linux x86-64, PHP 8.4.28). Returned arrays are unchanged.
-- For inputs of at least 1 KiB, `toAst()` can share text nodes for identical
-  single-chunk runs of 2–8 bytes within the same parse. A 1,000-row inventory
-  table with repeated shipment statuses and warehouses used 3,015,368 bytes
-  instead of 3,627,992 bytes of incremental peak PHP memory (AMD EPYC 9V74
-  Linux x86-64, PHP 8.4.28). Returned arrays are unchanged; elapsed time did
-  not clearly change.
+  PHP 8.4.28). Earlier incremental peak PHP memory measurements during
+  these changes on the same system: a 1,000-row single-byte inventory table
+  used 4,582,656 instead of 6,460,024 bytes; a 1,000-row shipment-status
+  and warehouse table used 3,015,368 instead of 3,627,992 bytes without a
+  clear time change; a 260-row, 12-column inventory table used 1,241,712
+  instead of 2,676,216 bytes and parsed in 0.448 instead of 0.550 ms.
+  Returned arrays are unchanged.
 - On SSE2 builds, `toXml()` escapes each scanned 16-byte chunk in one pass when the output buffer has room for its worst-case expansion. Rendering a fenced 320-line inventory export took 28.23 µs instead of 34.04 µs on Linux x86-64 (AMD EPYC 9V74), with identical XML.
 - A NUL byte inside inline raw HTML, such as `<span title="a\0b">`, is now replaced with U+FFFD in `toHtml()` and `toInlineHtml()` with `unsafe` enabled and in `toAst()` `html_inline` literals; it was passed through raw. Raw HTML blocks and `toXml()` already replaced it.
 - AST rendering uses less memory for repeated thematic breaks and, with `preserveBlankLines` enabled, blank-line markers. Peak memory for `toAst()` on the `large.md` benchmark corpus dropped from 3,144,016 to 2,579,264 bytes (18%). The returned arrays are unchanged.
@@ -40,10 +38,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28), rendering a 240-paragraph
   inventory report with `toHtml()` took 87.45 µs instead of 118.17 µs with
   identical output.
-- For inputs of at least 1 KiB, `toAst()` shares the nodes for repeated
-  single-byte ASCII text. On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28), a
-  1,000-row inventory table used 4,582,656 bytes of incremental peak PHP
-  memory instead of 6,460,024 bytes. Returned arrays are unchanged.
 - `toInlineHtml()` scans LF-only multiline text faster. Rendered output is unchanged.
 - `toInlineHtml()` uses bounded byte searches for multiline input containing carriage returns. On Linux x86-64, rendering 24 documentation excerpts with CRLF endings went from 2.53 to 2.17 µs per excerpt; with CR-only endings it went from 2.50 to 2.13 µs. Output is unchanged.
 - Six local md4c patches speed up mark collection and analysis, inline analysis of lines with no marks, line classification, NUL replacement, attribute building, and link-destination scanning. Parse events are byte-identical; five of the patches are proposed upstream as mity/md4c#484 to #488.
