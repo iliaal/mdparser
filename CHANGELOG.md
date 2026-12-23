@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `toXml()` preserves carriage returns decoded from Markdown character references in text as XML character references, so XML readers do not normalize them to line feeds.
 - `toHtml()` and `toInlineHtml()` preserve brackets around IPv6 hosts in link and image URLs. Brackets in paths, queries, and fragments remain percent-encoded.
 - `toInlineHtml()` now parses a link or image title or closing `)` on a later line, a raw HTML tag whose attributes continue on the next line, emphasis delimiters at the start of a line, and the edge spaces of a multiline code span the same way `toHtml()` does when those lines are not indented. Its per-line `;` sentinel broke them.
 

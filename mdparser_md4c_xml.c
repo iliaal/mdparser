@@ -427,6 +427,14 @@ static void mdx_emit_entity(mdx_ctx *c, const char *text, MD_SIZE size)
         mdx_escape_text(&c->out, text, size);
         return;
     }
+    /* XML readers normalize literal CR to LF. Preserve an explicit Markdown
+     * character reference as a reference in XML instead. Source line
+     * endings are already normalized by md4c; attributes have their own
+     * whitespace escaping. */
+    if (n == 1 && cps[0] == '\r') {
+        X_LIT(c, "&#xD;");
+        return;
+    }
     char buf[8];
     size_t len = 0;
     for (int k = 0; k < n; k++) {
