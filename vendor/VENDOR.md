@@ -112,6 +112,22 @@ exactly one replacement event. Still unfixed upstream as of `f9e5eb23`. Drop
 this patch when a refreshed md4c contains the equivalent pointer/size
 advance.
 
+The paragraph-continuation patches are in `md_analyze_line`. A raw HTML
+block start and a table delimiter row need less than four columns of
+indentation, like the other block starts there, so a deeper line continues the
+paragraph. An empty list item is also recognized when only spaces or tabs
+follow its marker (`md_is_blank_to_eol`), so it does not interrupt a paragraph.
+
+The raw HTML opener patches relax length checks that were one byte too strict.
+In `md_is_html_comment` and `md_is_html_processing_instruction`, inline `<!--`
+and `<?` can be the last thing on their line. In
+`md_is_html_block_start_condition`, `<!--` can end the document. The CDATA
+opener has the same two limits and is not patched.
+
+Both sets are still unfixed upstream as of `f9e5eb23`. Drop each one when a
+refreshed md4c contains the equivalent check;
+`tests/126_paragraph_continuation_lines.phpt` covers them.
+
 The embedding hook is in `md_parse`. When `MD_PARSER_BAILOUT_GUARD` is
 defined, the call to `md_process_doc` runs inside the wrapper-provided guard.
 A Zend memory-limit bailout can otherwise jump past md4c's cleanup and leak
@@ -249,7 +265,9 @@ md4c is a small, self-contained library, so a refresh is a drop-in:
    for consumed reference-label marks, `tests/097_inline_attribute_sentinel.phpt`
    and `tests/115_inline_multiline_constructs.phpt` for the line sentinel, `tests/100_html_block_tag_boundaries.phpt`
    for HTML block starts, `tests/101_two_blank_line_list_item.phpt`
-   for list-item blank-line boundaries, and `tests/oom/run.sh` for the
+   for list-item blank-line boundaries,
+   `tests/126_paragraph_continuation_lines.phpt` for paragraph continuation and
+   raw HTML openers, and `tests/oom/run.sh` for the
    out-of-memory error paths. Run
    `tests/099_footnote_definition_lookup_after_ordering.phpt` for footnote
    definition lookup after first-reference ordering, and
