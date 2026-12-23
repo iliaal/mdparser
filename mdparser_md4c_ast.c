@@ -38,6 +38,8 @@
 #define MDA_ERR_CELLS  4
 #define MDA_MAX_TABLE_CELLS 65536
 #define MDA_SHARED_TEXT_MAX 24
+#define MDA_SHARED_ATTR_MIN 32
+#define MDA_SHARED_ATTR_MAX 256
 
 const char *mdparser_md4c_ast_status_message(int status)
 {
@@ -89,6 +91,8 @@ typedef struct {
         zend_string *literal;
         zend_array *node;
     } short_cell[32];
+    /* Decoded attribute strings borrowed from nodes retained by this parse. */
+    zend_string *shared_attr[32];
     int error;
     /* Entry initializes only the header, not the stack or text cache. */
     mda_frame stack[MDPARSER_MAX_AST_DEPTH];
@@ -448,11 +452,25 @@ static void mda_collect_literal(mda_ctx *c, const char *text, size_t size)
 /* Store an MD_ATTRIBUTE (destination/title/info) under `key`, entity-decoded.
  * The AST contract exposes decoded URLs/titles (see docs/ast.md), so resolve
  * md4c's typed substrings rather than storing the raw &amp;-encoded bytes. */
-static void mda_add_attr(zval *node, zend_string *key, const MD_ATTRIBUTE *a)
+static void mda_add_attr(mda_ctx *c, zval *node, zend_string *key, const MD_ATTRIBUTE *a)
 {
     mdparser_md4c_attr_view value;
     mdparser_md4c_attr_view_init(&value, a);
-    mda_kstrl(node, key, value.text, value.size);
+    size_t len = value.size;
+    if (c->share_text && len >= MDA_SHARED_ATTR_MIN && len <= MDA_SHARED_ATTR_MAX) {
+        const unsigned char *text = (const unsigned char *) value.text;
+        size_t slot = (text[0] ^ (text[len / 2] * 3u) ^ text[len - 1] ^ len) & 31;
+        zend_string *cached = c->shared_attr[slot];
+        if (cached && ZSTR_LEN(cached) == len && memcmp(ZSTR_VAL(cached), text, len) == 0) {
+            mda_kstr(node, key, zend_string_copy(cached));
+        } else {
+            zend_string *literal = zend_string_init(value.text, len, 0);
+            mda_kstr(node, key, literal);
+            c->shared_attr[slot] = literal;
+        }
+    } else {
+        mda_kstrl(node, key, value.text, len);
+    }
     mdparser_md4c_attr_view_destroy(&value);
 }
 
@@ -599,7 +617,7 @@ static int mda_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
         case MD_BLOCK_CODE: {
             MD_BLOCK_CODE_DETAIL *d = detail;
             mda_new_node(&n, MDA_T_code_block);
-            mda_add_attr(&n, mda_key_info, &d->info);
+            mda_add_attr(c, &n, mda_key_info, &d->info);
             c->collecting = true;
             c->lit_ptr = NULL;
             c->lit_len = 0;
@@ -670,7 +688,7 @@ static int mda_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
         case MD_BLOCK_FOOTNOTE_DEF_SECTION: return 0;  /* structural */
         case MD_BLOCK_ADMONITION:
             mda_new_node(&n, MDA_T_admonition);
-            mda_add_attr(&n, mda_key_admonition_type,
+            mda_add_attr(c, &n, mda_key_admonition_type,
                 &((MD_BLOCK_ADMONITION_DETAIL *)detail)->type);
             break;
         default:
@@ -714,15 +732,15 @@ static int mda_enter_span(MD_SPANTYPE type, void *detail, void *userdata)
         case MD_SPAN_A: {
             MD_SPAN_A_DETAIL *d = detail;
             mda_new_node(&n, MDA_T_link);
-            mda_add_attr(&n, mda_key_url, &d->href);
-            mda_add_attr(&n, mda_key_title, &d->title);
+            mda_add_attr(c, &n, mda_key_url, &d->href);
+            mda_add_attr(c, &n, mda_key_title, &d->title);
             break;
         }
         case MD_SPAN_IMG: {
             MD_SPAN_IMG_DETAIL *d = detail;
             mda_new_node(&n, MDA_T_image);
-            mda_add_attr(&n, mda_key_url, &d->src);
-            mda_add_attr(&n, mda_key_title, &d->title);
+            mda_add_attr(c, &n, mda_key_url, &d->src);
+            mda_add_attr(c, &n, mda_key_title, &d->title);
             break;
         }
         case MD_SPAN_CODE:
@@ -746,7 +764,7 @@ static int mda_enter_span(MD_SPANTYPE type, void *detail, void *userdata)
         case MD_SPAN_WIKILINK: {
             MD_SPAN_WIKILINK_DETAIL *d = detail;
             mda_new_node(&n, MDA_T_wikilink);
-            mda_add_attr(&n, mda_key_url, &d->target);
+            mda_add_attr(c, &n, mda_key_url, &d->target);
             break;
         }
         case MD_SPAN_FOOTNOTE_REF: {
@@ -835,7 +853,7 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
 {
     mda_ctx c;
     memset(&c, 0, offsetof(mda_ctx, stack));
-    /* Small excerpts rarely repeat enough text leaves to amortize sharing. */
+    /* Small excerpts rarely repeat enough text or attributes to amortize sharing. */
     c.share_text = len >= 1024;
     c.wikilinks_enabled = (parser_flags & MD_FLAG_WIKILINKS) != 0;
 
