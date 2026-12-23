@@ -67,10 +67,10 @@ function stoppedAtLimit(string $output, int $memoryLimit): bool {
 }
 
 $limit = 128 * 1024 * 1024;
-// Populate both text caches, then repeat a nine-byte literal outside
-// the short-text cache so the parse still crosses the memory limit.
+// Populate both text caches, then repeat a label longer than 24 bytes
+// so it stays outside the reuse cache and the parse still crosses the limit.
 $output = runBailout($module, $limit,
-    '$p=new MdParser\\Parser; $p->toAst("*x* *x* *ready* *ready* " . str_repeat("*inventory* ",128*1024));');
+    '$p=new MdParser\\Parser; $p->toAst("*x* *x* *ready* *ready* " . str_repeat("*Awaiting warehouse collection* ",128*1024));');
 
 echo (str_contains($output, 'Allowed memory size') ? "OK" : "FAIL"),
     ": memory bailout reproduced\n";
@@ -85,7 +85,7 @@ echo (!str_contains($output, 'LeakSanitizer: detected memory leaks') ? "OK" : "F
 $limit = 32 * 1024 * 1024;
 $output = runBailout($module, $limit,
     '$n=5000;$s="|".str_repeat("a|",$n)."\\n|".str_repeat("-|",$n)."\\n"'
-    . '.("|".str_repeat("x|",$n)."\\n").str_repeat("|".str_repeat("inventory|",$n)."\\n",9);'
+    . '.("|".str_repeat("x|",$n)."\\n").str_repeat("|".str_repeat("Awaiting warehouse collection|",$n)."\\n",9);'
     . '(new MdParser\\Parser)->toAst($s);');
 echo (str_contains($output, 'Allowed memory size') ? "OK" : "FAIL"),
     ": table memory bailout reproduced\n";
