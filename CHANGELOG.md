@@ -53,6 +53,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Returned arrays are unchanged; elapsed time did not clearly change.
 - `toAst()` shares the node for empty GFM table cells, including padded cells. A 1,000-row inventory table with five empty cells per row used 5,502,320 bytes of peak PHP memory before and 3,622,696 bytes after on Linux x86-64. Returned arrays are unchanged.
 - On x86 builds with SSE2, HTML escaping finishes each scanned 16-byte chunk when the output buffer can hold its worst-case expansion. Rendering a fenced 320-line XML export with `toHtml()` took 29.46 µs instead of 41.73 µs on Linux x86-64 (AMD EPYC 9V74). Rendered output is unchanged.
+- For inputs of at least 1 KiB, `toAst()` can reuse inline code nodes for
+  identical single-chunk literals of 1–64 bytes within the same parse while
+  the matching entry remains in its cache slot. A generated 320-section
+  shipment reference used 562,976 instead of 968,368 bytes of incremental
+  peak PHP memory (AMD EPYC 9V74 Linux x86-64, PHP 8.4.28). Returned arrays
+  are unchanged; elapsed time did not clearly change.
 
 ## [0.9.1] - 2026-11-20
 

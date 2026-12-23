@@ -36,6 +36,7 @@
 #define MDA_ERR_DEPTH  2
 #define MDA_ERR_MEMORY 3
 #define MDA_ERR_CELLS  4
+#define MDA_SHARED_CODE_MAX 64
 #define MDA_MAX_TABLE_CELLS 65536
 #define MDA_SHARED_TEXT_MAX 24
 #define MDA_SHARED_ATTR_MIN 32
@@ -81,6 +82,11 @@ typedef struct {
     bool share_text;
     unsigned single_text_count;
     uint64_t single_text_mask[2];
+    /* Borrowed from completed inline code nodes in this result. */
+    struct {
+        zend_string *literal;
+        zend_array *node;
+    } short_code[16];
     /* Borrowed from text nodes already appended to this result. */
     struct {
         zend_string *literal;
@@ -553,6 +559,34 @@ static zend_always_inline void mda_finish_literal(mda_ctx *c)
     c->collecting = false;
 }
 
+/* Unlike a code block, an inline code node has only type and literal. A
+ * borrowed single-chunk literal is enough to reuse that completed node. */
+static void mda_finish_code(mda_ctx *c)
+{
+    size_t len = c->lit_len;
+    if (!c->share_text || !c->lit_ptr || len > MDA_SHARED_CODE_MAX) {
+        mda_finish_literal(c);
+        return;
+    }
+    const char *text = c->lit_ptr;
+    size_t slot = zend_inline_hash_func(text, len) & 15;
+    zend_string *cached = c->short_code[slot].literal;
+    zval *node = mda_top(c);
+    if (cached && ZSTR_LEN(cached) == len && memcmp(ZSTR_VAL(cached), text, len) == 0) {
+        zval_ptr_dtor(node);
+        zend_array *array = c->short_code[slot].node;
+        GC_ADDREF(array);
+        ZVAL_ARR(node, array);
+        c->lit_ptr = NULL;
+        c->lit_len = 0;
+        c->collecting = false;
+        return;
+    }
+    mda_finish_literal(c);
+    c->short_code[slot].literal = Z_STR_P(zend_hash_find(Z_ARRVAL_P(node), mda_key_literal));
+    c->short_code[slot].node = Z_ARRVAL_P(node);
+}
+
 /* ---- callbacks ------------------------------------------------------- */
 
 static zend_string *mda_align_str(MD_ALIGN a)
@@ -785,7 +819,7 @@ static int mda_leave_span(MD_SPANTYPE type, void *detail, void *userdata)
     (void)detail;
     if (type == MD_SPAN_WIKILINK && !c->wikilinks_enabled) return 0;
     if (type == MD_SPAN_CODE) {
-        mda_finish_literal(c);
+        mda_finish_code(c);
     }
     return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
 }
