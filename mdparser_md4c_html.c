@@ -88,6 +88,7 @@ typedef struct {
     smart_str main;         /* document buffer */
     int render_opts;        /* MDPARSER_RF_* */
     bool wikilinks_enabled;
+    const char *src;        /* start of the parsed source */
     int image_nesting_level;
 
     /* heading-anchor streaming state */
@@ -767,8 +768,26 @@ static zend_always_inline bool mdm_smart_chunk_has_marker(uint64_t bytes)
            | ((c - lo) & ~c) | ((d - lo) & ~d)) & hi) != 0;
 }
 
+/* md4c sends a backslash-escaped character as its own one-byte chunk pointing
+ * into the source. An odd run of backslashes before it means it is escaped;
+ * in `\\"` the second backslash is the escaped character, not the quote. */
+static bool mdm_is_escaped_quote(const mdm_ctx *r, const char *data)
+{
+    if (*data != '"' && *data != '\'') {
+        return false;
+    }
+    const char *p = data;
+    while (p > r->src && p[-1] == '\\') p--;
+    return ((data - p) & 1) != 0;
+}
+
 static void render_smart(mdm_ctx *r, const char *data, size_t size)
 {
+    if (mdm_is_escaped_quote(r, data)) {
+        mdm_escape_html(r, data, size);
+        r->prev_char = (unsigned char)*data;
+        return;
+    }
     size_t i = 0;
     while (i < size && !mdparser_md4c_oom_pending()) {
         char c = data[i];
@@ -1478,6 +1497,8 @@ zend_string *mdparser_md4c_render_html(const char *src, size_t len,
         }
         smart_str_alloc(&r.main, reserve, 0);
     }
+
+    r.src = use_src;
 
     MD_PARSER parser = {
         0,

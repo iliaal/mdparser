@@ -110,6 +110,8 @@ Smart punctuation. Converts:
 - `'quoted'` → curly single quotes (`‘quoted’`)
 - Apostrophes (`it's`) → curly right quote (`it’s`)
 
+A backslash-escaped quote stays straight: `5\'10\"` renders as `5'10&quot;`.
+
 ```php
 echo (new Parser(new Options(smart: true)))
     ->toHtml("--dashes-- and \"quoted\"");
