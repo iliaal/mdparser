@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `<!--` as the last bytes of a document starts an HTML block instead of a paragraph.
 - `toInlineHtml()` now parses a link or image title or closing `)` on a later line, a raw HTML tag whose attributes continue on the next line, emphasis delimiters at the start of a line, and the edge spaces of a multiline code span the same way `toHtml()` does when those lines are not indented. Its per-line `;` sentinel broke them.
 - With `smart` enabled, `toHtml()` and `toInlineHtml()` keep backslash-escaped quotes straight: `5\'10\"` renders as `5'10&quot;`, not `5’10”`.
+- With `smart` enabled, a closing quote or apostrophe right after another closing quote no longer renders as an opening one: `"She said 'hi'"` renders as `“She said ‘hi’”`, not `“She said ‘hi’“`, and `"Hi"'s` as `“Hi”’s`, not `“Hi”‘s`.
+- With `smart` enabled, a double quote between ASCII punctuation, a dash, an ellipsis or common CJK punctuation and a letter or digit opens when no double quote is open in the block: `He said--"yes"` renders as `He said–“yes”`, not `He said–”yes”`. So do the quotes in `key="v"`, `—"yes"` and `他说："你好"`.
 
 ### Changed
 

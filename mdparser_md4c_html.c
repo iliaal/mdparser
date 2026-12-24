@@ -89,6 +89,7 @@ typedef struct {
     int render_opts;        /* MDPARSER_RF_* */
     bool wikilinks_enabled;
     const char *src;        /* start of the parsed source */
+    const char *src_end;
     int image_nesting_level;
 
     /* heading-anchor streaming state */
@@ -100,8 +101,11 @@ typedef struct {
     mdm_slugs slugs;
 
     /* SmartyPants quote context: last normal-text byte emitted (0 at
-     * start / after a structural boundary we treat as left-context). */
+     * start / after a structural boundary we treat as left-context). A
+     * closing quote is recorded as ',', like the punctuation in
+     * mdm_is_unicode_quote_punct(). */
     unsigned char prev_char;
+    bool double_open;       /* an opening double quote awaits its close */
 } mdm_ctx;
 
 #define NEED_HTML_ESC_FLAG 0x1
@@ -709,11 +713,50 @@ static bool mdm_is_unicode_space(unsigned cp)
     }
 }
 
-/* Quote-context byte for the trailing codepoint of a just-emitted run. For
- * ASCII the byte is the context directly. For a trailing multibyte sequence
- * the raw tail byte (0x80-0xBF) always reads as right context, which is right
- * for letters/symbols but wrong for Unicode spaces; decode the final
- * codepoint and map those to ' ' so a following quote still opens. */
+/* Dashes, quotation marks, the ellipsis, inverted ! and ?, and some CJK and
+ * fullwidth punctuation. A quote after one can open or close. */
+static bool mdm_is_unicode_quote_punct(unsigned cp)
+{
+    return cp == 0x00A1 || cp == 0x00AB || cp == 0x00BB || cp == 0x00BF
+        || (cp >= 0x2010 && cp <= 0x2015) || (cp >= 0x2018 && cp <= 0x201F)
+        || cp == 0x2026 || cp == 0x2039 || cp == 0x203A
+        || cp == 0x3001 || cp == 0x3002 || (cp >= 0x3008 && cp <= 0x3011)
+        || cp == 0xFF01 || cp == 0xFF08 || cp == 0xFF09 || cp == 0xFF0C
+        || cp == 0xFF1A || cp == 0xFF1B || cp == 0xFF1F;
+}
+
+/* Quote-context byte for a codepoint: itself for ASCII, ' ' for a Unicode
+ * space, ',' for the punctuation above, 0x80 for other characters. */
+static unsigned char mdm_codepoint_quote_char(unsigned cp)
+{
+    if (cp == 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+        return 0x80;  /* rendered U+FFFD is right context */
+    if (cp < 0x80)
+        return (unsigned char)cp;
+    /* U+200B (ZWSP) is category Cf, not White_Space. Treat it as left quote
+     * context so a quote after a zero-width space still opens (common in
+     * copied text). */
+    if (cp == 0x200B || mdm_is_unicode_space(cp))
+        return ' ';
+    return mdm_is_unicode_quote_punct(cp) ? ',' : 0x80;
+}
+
+/* mdm_codepoint_quote_char() for the multibyte sequence at the start of
+ * p[0..n). Four-byte, truncated and overlong ASCII sequences return 0x80. */
+static unsigned char mdm_multibyte_quote_char(const char *p, size_t n)
+{
+    unsigned char lead = (unsigned char)p[0];
+    unsigned cp = 0;
+    if ((lead & 0xE0) == 0xC0 && n >= 2)
+        cp = ((lead & 0x1Fu) << 6) | ((unsigned char)p[1] & 0x3Fu);
+    else if ((lead & 0xF0) == 0xE0 && n >= 3)
+        cp = ((lead & 0x0Fu) << 12) | (((unsigned char)p[1] & 0x3Fu) << 6)
+            | ((unsigned char)p[2] & 0x3Fu);
+    return cp < 0x80 ? 0x80 : mdm_codepoint_quote_char(cp);
+}
+
+/* Quote-context byte for the trailing codepoint of a just-emitted run: the
+ * byte itself for ASCII, otherwise mdm_multibyte_quote_char()'s. */
 static unsigned char mdm_trailing_quote_char(const char *p, size_t n)
 {
     if (n == 0) return 0;
@@ -723,33 +766,29 @@ static unsigned char mdm_trailing_quote_char(const char *p, size_t n)
     if (last < 0x80) return last;
     size_t i = n - 1;
     while (i > 0 && ((unsigned char)p[i] & 0xC0) == 0x80) i--;
-    unsigned char lead = (unsigned char)p[i];
-    size_t seqlen = n - i;
-    unsigned cp = 0;
-    if ((lead & 0xE0) == 0xC0 && seqlen >= 2)
-        cp = ((lead & 0x1Fu) << 6) | ((unsigned char)p[i + 1] & 0x3Fu);
-    else if ((lead & 0xF0) == 0xE0 && seqlen >= 3)
-        cp = ((lead & 0x0Fu) << 12) | (((unsigned char)p[i + 1] & 0x3Fu) << 6)
-            | ((unsigned char)p[i + 2] & 0x3Fu);
-    else if ((lead & 0xF8) == 0xF0 && seqlen >= 4)
-        cp = ((lead & 0x07u) << 18) | (((unsigned char)p[i + 1] & 0x3Fu) << 12)
-            | (((unsigned char)p[i + 2] & 0x3Fu) << 6) | ((unsigned char)p[i + 3] & 0x3Fu);
-    /* U+200B (ZWSP) is category Cf, not White_Space. Treat it as left quote
-     * context so a quote after a zero-width space still opens (common in
-     * copied text). */
-    if (cp == 0x200B) return ' ';
-    return mdm_is_unicode_space(cp) ? ' ' : last;
+    return mdm_multibyte_quote_char(p + i, n - i);
 }
 
-static unsigned char mdm_codepoint_quote_char(unsigned cp)
+/* Whether the double quote at `quote` opens. After other punctuation or
+ * another opening quote the previous character can't tell: `"Yes," he said`
+ * closes, `--"Yes"` opens. */
+static bool mdm_double_quote_opens(const mdm_ctx *r, const char *quote)
 {
-    if (cp == 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
-        return 0x80;  /* rendered U+FFFD is right context */
-    if (cp < 0x80)
-        return (unsigned char)cp;
-    if (cp == 0x200B || mdm_is_unicode_space(cp))
-        return ' ';
-    return 0x80;
+    unsigned char before = r->prev_char;
+    if (before >= 0x80 || ISALNUM(before)) return false;
+    if (before == '"' || before == '\'') {
+        if (!r->double_open) return true;
+    } else if (mdm_is_left_quote_context(before)) {
+        return true;
+    } else if (r->double_open) {
+        return false;
+    }
+    if (quote + 1 >= r->src_end) return false;
+    unsigned char after = (unsigned char)quote[1];
+    if (after >= 0x80) {
+        after = mdm_multibyte_quote_char(quote + 1, r->src_end - quote - 1);
+    }
+    return after >= 0x80 || ISALNUM(after);
 }
 
 /* Render `data` as normal text with smart-punctuation transforms.
@@ -812,14 +851,16 @@ static void render_smart(mdm_ctx *r, const char *data, size_t size)
             continue;
         }
         if (c == '"') {
-            mdm_append_codepoint(r, mdm_is_left_quote_context(r->prev_char) ? 0x201C : 0x201D);
-            r->prev_char = '"';
+            r->double_open = mdm_double_quote_opens(r, data + i);
+            mdm_append_codepoint(r, r->double_open ? 0x201C : 0x201D);
+            r->prev_char = r->double_open ? '"' : ',';
             i++;
             continue;
         }
         if (c == '\'') {
-            mdm_append_codepoint(r, mdm_is_left_quote_context(r->prev_char) ? 0x2018 : 0x2019);
-            r->prev_char = '\'';
+            bool opens = mdm_is_left_quote_context(r->prev_char);
+            mdm_append_codepoint(r, opens ? 0x2018 : 0x2019);
+            r->prev_char = opens ? '\'' : ',';
             i++;
             continue;
         }
@@ -1175,6 +1216,7 @@ static int render_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
      * previous block's trailing character bleeds in and a leading quote
      * renders as a closing quote (e.g. a paragraph that opens with "..."). */
     r->prev_char = 0;
+    r->double_open = false;
     switch (type) {
         case MD_BLOCK_DOC: break;
         case MD_BLOCK_QUOTE: OUT_LIT(r, "<blockquote>\n"); break;
@@ -1499,6 +1541,7 @@ zend_string *mdparser_md4c_render_html(const char *src, size_t len,
     }
 
     r.src = use_src;
+    r.src_end = use_src + use_len;
 
     MD_PARSER parser = {
         0,
