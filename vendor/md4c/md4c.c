@@ -5571,6 +5571,7 @@ abort:
 #define MD_BLOCK_CONTAINER          (MD_BLOCK_CONTAINER_OPENER | MD_BLOCK_CONTAINER_CLOSER)
 #define MD_BLOCK_LOOSE_LIST         0x04
 #define MD_BLOCK_SETEXT_HEADER      0x08
+#define MD_BLOCK_NO_TABLE           0x10    /* mdparser local patch (see vendor/VENDOR.md) */
 
 struct MD_BLOCK_tag {
     MD_BLOCKTYPE type  :  8;
@@ -6400,6 +6401,51 @@ md_is_table_underline(MD_CTX* ctx, OFF beg, OFF* p_end, unsigned* p_col_count)
     return true;
 }
 
+/* mdparser local patch (see vendor/VENDOR.md): Check whether the last line of
+ * the current multi-line paragraph can be a header of a table with col_count
+ * columns. As in cmark-gfm, any '|' not preceded by a backslash ends a cell,
+ * and a paragraph which fails this check once never becomes a table. */
+static int
+md_is_last_line_table_header(MD_CTX* ctx, unsigned col_count)
+{
+    MD_BLOCK* block = ctx->current_block;
+    const MD_LINE* lines = (const MD_LINE*) (block + 1);
+    const MD_LINE* header = &lines[block->n_lines - 1];
+    MD_SIZE i;
+    OFF off;
+    unsigned n_cells = 0;
+    int in_cell = false;
+
+    if(block->flags & MD_BLOCK_NO_TABLE)
+        return false;
+    block->flags |= MD_BLOCK_NO_TABLE;
+
+    /* A footnote definition takes the lines after it. (The delimiter row
+     * follows these lines, so looking one character ahead is safe.) */
+    if(ctx->parser.flags & MD_FLAG_FOOTNOTES) {
+        for(i = 0; i < block->n_lines; i++) {
+            off = lines[i].beg;
+            if(CH(off) == _T('[')  &&  CH(off+1) == _T('^')  &&
+               md_is_footnote_label(ctx, off + 2, &off)  &&  CH(off+1) == _T(':'))
+                return false;
+        }
+    }
+
+    off = header->beg;
+    if(CH(off) == _T('|'))
+        off++;
+    for(; off < header->end; off++) {
+        if(CH(off) == _T('|')  &&  CH(off-1) != _T('\\')) {
+            n_cells++;
+            in_cell = false;
+        } else if(!ISWHITESPACE(off)) {
+            in_cell = true;
+        }
+    }
+
+    return (n_cells + in_cell == col_count);
+}
+
 static int
 md_is_opening_code_fence(MD_CTX* ctx, OFF beg, OFF* p_end)
 {
@@ -7191,12 +7237,6 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
             }
         }
 
-        /* Check whether we are table continuation. */
-        if(pivot_line->type == MD_LINE_TABLE  &&  n_parents == ctx->n_containers) {
-            line->type = MD_LINE_TABLE;
-            break;
-        }
-
         /* Check for ATX header. */
         if(line->indent < ctx->code_indent_offset  &&
                 off < ctx->size  &&  CH(off) == _T('#'))
@@ -7247,9 +7287,18 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
             }
         }
 
+        /* Check whether we are table continuation.
+         * mdparser local patch (see vendor/VENDOR.md): only after the block
+         * starts above, which end the table. */
+        if(pivot_line->type == MD_LINE_TABLE  &&  n_parents == ctx->n_containers) {
+            line->type = MD_LINE_TABLE;
+            break;
+        }
+
         /* Check for table underline.
          * mdparser local patch (see vendor/VENDOR.md): same indentation limit
-         * as for the raw HTML block above. */
+         * as for the raw HTML block above, and the header can be the last line
+         * of a longer paragraph. */
         if((ctx->parser.flags & MD_FLAG_TABLES)  &&  pivot_line->type == MD_LINE_TEXT
             &&  line->indent < ctx->code_indent_offset
             &&  off < ctx->size  &&  ISANYOF3(off, _T('|'), _T('-'), _T(':'))
@@ -7257,8 +7306,9 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
         {
             unsigned col_count;
 
-            if(ctx->current_block != NULL  &&  ctx->current_block->n_lines == 1  &&
-                md_is_table_underline(ctx, off, &off, &col_count))
+            if(ctx->current_block != NULL  &&
+                md_is_table_underline(ctx, off, &off, &col_count)  &&
+                (ctx->current_block->n_lines == 1  ||  md_is_last_line_table_header(ctx, col_count)))
             {
                 line->data = col_count;
                 line->type = MD_LINE_TABLEUNDERLINE;
@@ -7503,7 +7553,20 @@ md_process_line(MD_CTX* ctx, const MD_LINE_ANALYSIS** p_pivot_line, MD_LINE_ANAL
     /* MD_LINE_TABLEUNDERLINE changes meaning of the current block. */
     if(line->type == MD_LINE_TABLEUNDERLINE) {
         MD_ASSERT(ctx->current_block != NULL);
-        MD_ASSERT(ctx->current_block->n_lines == 1);
+        /* mdparser local patch (see vendor/VENDOR.md): Lines above the header
+         * stay in a paragraph of their own. */
+        if(ctx->current_block->n_lines > 1) {
+            MD_LINE_ANALYSIS header = { MD_LINE_TEXT, 0, 0, 0, 0, 0 };
+            const MD_LINE* lines = (const MD_LINE*) (ctx->current_block + 1);
+
+            ctx->current_block->n_lines--;
+            header.beg = lines[ctx->current_block->n_lines].beg;
+            header.end = lines[ctx->current_block->n_lines].end;
+            ctx->n_block_bytes -= sizeof(MD_LINE);
+            MD_CHECK(md_end_current_block(ctx));
+            MD_CHECK(md_start_new_block(ctx, &header));
+            MD_CHECK(md_add_line_into_current_block(ctx, &header));
+        }
         ctx->current_block->type = MD_BLOCK_TABLE;
         ctx->current_block->data = line->data;
         MD_ASSERT(pivot_line != &md_dummy_blank_line);

@@ -128,6 +128,16 @@ Both sets are still unfixed upstream as of `f9e5eb23`. Drop each one when a
 refreshed md4c contains the equivalent check;
 `tests/126_paragraph_continuation_lines.phpt` covers them.
 
+The table-boundary patches follow cmark-gfm. In `md_analyze_line`, the table
+continuation check moved below the ATX heading, code fence and raw HTML checks,
+so those blocks end a table. `md_is_last_line_table_header` lets the last line
+of a longer paragraph be the header when its cell count matches the delimiter
+row, and `md_process_line` then splits the paragraph. A paragraph that fails
+this check once is marked `MD_BLOCK_NO_TABLE` and stays text, as in cmark-gfm,
+which also bounds the work. A header that is the whole paragraph keeps md4c's
+rule: its cell count can differ. Drop them when a refreshed md4c passes
+`tests/128_table_block_boundaries.phpt`.
+
 The embedding hook is in `md_parse`. When `MD_PARSER_BAILOUT_GUARD` is
 defined, the call to `md_process_doc` runs inside the wrapper-provided guard.
 A Zend memory-limit bailout can otherwise jump past md4c's cleanup and leak
@@ -267,8 +277,8 @@ md4c is a small, self-contained library, so a refresh is a drop-in:
    for HTML block starts, `tests/101_two_blank_line_list_item.phpt`
    for list-item blank-line boundaries,
    `tests/126_paragraph_continuation_lines.phpt` for paragraph continuation and
-   raw HTML openers, and `tests/oom/run.sh` for the
-   out-of-memory error paths. Run
+   raw HTML openers, `tests/128_table_block_boundaries.phpt` for where tables
+   start and end, and `tests/oom/run.sh` for the out-of-memory error paths. Run
    `tests/099_footnote_definition_lookup_after_ordering.phpt` for footnote
    definition lookup after first-reference ordering, and
    `tests/103_failed_footnote_probe.phpt` for failed footnote probes.
