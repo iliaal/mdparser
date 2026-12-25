@@ -110,6 +110,11 @@ Smart punctuation. Converts:
 - `'quoted'` → curly single quotes (`‘quoted’`)
 - Apostrophes (`it's`) → curly right quote (`it’s`)
 
+A double quote after punctuation such as a dash, `=` or `,` closes the
+double quote that is still open in the same block. If none is open, it
+opens before a letter or digit: `key="v"` renders as `key=“v”`. A single
+quote after such punctuation renders as `’`.
+
 A backslash-escaped quote stays straight: `5\'10\"` renders as `5'10&quot;`.
 
 ```php
