@@ -60,6 +60,12 @@ typedef struct {
 } mda_frame;
 
 typedef struct {
+    zend_string *literal;
+    zend_array *node;
+    int kind;
+} mda_short_container;
+
+typedef struct {
     int depth;                 /* index of current open node */
     int in_thead;              /* >0 while inside MD_BLOCK_THEAD */
     int th_col;                /* column index within the header row */
@@ -93,10 +99,8 @@ typedef struct {
         zend_array *node;
     } short_text[16];
     /* Also borrowed from nodes retained by this parse. */
-    struct {
-        zend_string *literal;
-        zend_array *node;
-    } short_cell[32];
+    mda_short_container short_cell[32];
+    mda_short_container short_span[32];
     /* Decoded attribute strings borrowed from nodes retained by this parse. */
     zend_string *shared_attr[32];
     int error;
@@ -501,9 +505,9 @@ static zend_always_inline bool mda_push(mda_ctx *c, zval *node)
     return mda_push_ex(c, node, NULL);
 }
 
-/* A cell with one borrowed plain-text run and no materialized children
- * has the same shape as any other cell containing those bytes. */
-static void mda_share_short_cell(mda_ctx *c)
+/* A field-less container with one borrowed plain-text run and no
+ * materialized children is identical to another of the same kind. */
+static void mda_share_short_container(mda_ctx *c, mda_short_container *cache, int kind)
 {
     mda_frame *f = &c->stack[c->depth];
     size_t len = c->text_len;
@@ -512,11 +516,12 @@ static void mda_share_short_cell(mda_ctx *c)
         return;
     }
     const unsigned char *text = (const unsigned char *) c->text_ptr;
-    size_t slot = (text[0] ^ (text[len / 2] * 3u) ^ text[len - 1] ^ len) & 31;
-    zend_string *cached = c->short_cell[slot].literal;
-    if (cached && ZSTR_LEN(cached) == len && memcmp(ZSTR_VAL(cached), text, len) == 0) {
+    size_t slot = (text[0] ^ (text[len / 2] * 3u) ^ text[len - 1] ^ len ^ ((unsigned)kind << 2)) & 31;
+    mda_short_container *entry = &cache[slot];
+    zend_string *cached = entry->literal;
+    if (cached && entry->kind == kind && ZSTR_LEN(cached) == len && memcmp(ZSTR_VAL(cached), text, len) == 0) {
         zval_ptr_dtor(&f->node);
-        zend_array *node = c->short_cell[slot].node;
+        zend_array *node = entry->node;
         GC_ADDREF(node);
         ZVAL_ARR(&f->node, node);
         c->text_ptr = NULL;
@@ -526,8 +531,9 @@ static void mda_share_short_cell(mda_ctx *c)
     mda_flush_textrun(c);
     zval *child = zend_hash_index_find(f->children, 0);
     zval *literal = zend_hash_find(Z_ARRVAL_P(child), mda_key_literal);
-    c->short_cell[slot].literal = Z_STR_P(literal);
-    c->short_cell[slot].node = Z_ARRVAL(f->node);
+    entry->literal = Z_STR_P(literal);
+    entry->node = Z_ARRVAL(f->node);
+    entry->kind = kind;
 }
 
 /* Pop the top node and append it to its parent. */
@@ -744,7 +750,7 @@ static int mda_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
         case MD_BLOCK_FOOTNOTE_DEF_SECTION: return 0;
         case MD_BLOCK_TH:
         case MD_BLOCK_TD:
-            mda_share_short_cell(c);
+            mda_share_short_container(c, c->short_cell, 0);
             return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
         case MD_BLOCK_CODE:
         case MD_BLOCK_HTML:
@@ -818,8 +824,25 @@ static int mda_leave_span(MD_SPANTYPE type, void *detail, void *userdata)
     mda_ctx *c = userdata;
     (void)detail;
     if (type == MD_SPAN_WIKILINK && !c->wikilinks_enabled) return 0;
-    if (type == MD_SPAN_CODE) {
-        mda_finish_code(c);
+    switch (type) {
+        case MD_SPAN_CODE:
+            mda_finish_code(c);
+            break;
+        case MD_SPAN_EM:
+        case MD_SPAN_STRONG:
+        case MD_SPAN_DEL:
+        case MD_SPAN_INS:
+        case MD_SPAN_U:
+        case MD_SPAN_SUPERSCRIPT:
+        case MD_SPAN_SUBSCRIPT:
+        case MD_SPAN_MARK:
+        case MD_SPAN_SPOILER:
+        case MD_SPAN_LATEXMATH:
+        case MD_SPAN_LATEXMATH_DISPLAY:
+            mda_share_short_container(c, c->short_span, type);
+            break;
+        default:
+            break;
     }
     return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
 }
