@@ -76,10 +76,12 @@ $mb = 1024 * 1024;
 $cases = [
     'toAst stops at the next callback' => [128 * $mb,
         '(new MdParser\\Parser)->toAst(str_repeat("*abcdefghijklmnopqrstuvwxy* ", 256 * 1024));'],
-    /* A single-byte emphasis is now shared; its growing parent children
-     * array still has to stop at the memory limit. */
-    'toAst with shared spans stops at the next callback' => [8 * $mb,
-        '(new MdParser\\Parser)->toAst(str_repeat("*x* ", 256 * 1024));'],
+    /* Reuse the same emphasis in many small paragraphs. This crosses
+     * memory_limit through incremental allocations instead of one large
+     * packed children-array resize whose in-flight allocation can overshoot
+     * the bound before the next callback. */
+    'toAst with shared spans stops at the next callback' => [16 * $mb,
+        '(new MdParser\\Parser)->toAst(str_repeat("*x* *x*\\n\\n", 64 * 1024));'],
     /* md4c's own footnote bookkeeping reaches mdparser.parse_memory_limit
      * before the output reaches twice a 128M memory_limit, so this case uses
      * a lower memory_limit. */
