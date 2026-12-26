@@ -128,6 +128,16 @@ Both sets are still unfixed upstream as of `f9e5eb23`. Drop each one when a
 refreshed md4c contains the equivalent check;
 `tests/126_paragraph_continuation_lines.phpt` covers them.
 
+The code-fence patches cover two spots. `md_is_closing_code_fence` moves the
+caller's offset only when the line closes the fence. Stock md4c also moves it
+past the fence characters of a line that does not. When that line is outside the
+list item or block quote that holds the code block, the block checks in
+`md_analyze_line` then start after those characters. `md_setup_fenced_code_detail`
+trims tabs as well as spaces from both ends of the info string. A bare closing
+fence outside the container still closes the block, as in stock md4c; cmark
+opens a new block there. Both spots are still unfixed upstream as of `f9e5eb23`.
+Drop the patches when a refreshed md4c passes `tests/129_fence_boundaries.phpt`.
+
 The table-boundary patches follow cmark-gfm. In `md_analyze_line`, the table
 continuation check moved below the ATX heading, code fence and raw HTML checks,
 so those blocks end a table. `md_is_last_line_table_header` lets the last line

@@ -5709,12 +5709,13 @@ md_setup_fenced_code_detail(MD_CTX* ctx, const MD_BLOCK* block, MD_BLOCK_CODE_DE
     /* Skip the fence itself. */
     while(beg < ctx->size  &&  CH(beg) == fence_ch)
         beg++;
-    /* Trim initial spaces. */
-    while(beg < ctx->size  &&  CH(beg) == _T(' '))
+    /* Trim initial spaces and tabs. mdparser local patch (see
+     * vendor/VENDOR.md): tabs too, here and at the end. */
+    while(beg < ctx->size  &&  ISBLANK(beg))
         beg++;
 
-    /* Trim trailing spaces. */
-    while(end > beg  &&  CH(end-1) == _T(' '))
+    /* Trim trailing spaces and tabs. */
+    while(end > beg  &&  ISBLANK(end-1))
         end--;
 
     /* Build info string attribute. */
@@ -6497,12 +6498,13 @@ md_is_closing_code_fence(MD_CTX* ctx, CHAR ch, OFF beg, OFF* p_end)
     if(off < ctx->size  &&  !ISNEWLINE(off))
         goto out;
 
+    *p_end = off;
     ret = true;
 
 out:
-    /* Note we set *p_end even on failure: If we are not closing fence, caller
-     * would eat the line anyway without any parsing. */
-    *p_end = off;
+    /* mdparser local patch (see vendor/VENDOR.md): *p_end stays put on
+     * failure. The line can be outside the container that holds the code block,
+     * and then the caller parses it from its first character. */
     return ret;
 }
 
