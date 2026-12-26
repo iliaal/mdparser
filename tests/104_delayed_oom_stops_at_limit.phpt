@@ -75,6 +75,10 @@ function runChild(string $module, int $memoryLimit, string $code): array {
 $mb = 1024 * 1024;
 $cases = [
     'toAst stops at the next callback' => [128 * $mb,
+        '(new MdParser\\Parser)->toAst(str_repeat("*abcdefghijklmnopqrstuvwxy* ", 256 * 1024));'],
+    /* A single-byte emphasis is now shared; its growing parent children
+     * array still has to stop at the memory limit. */
+    'toAst with shared spans stops at the next callback' => [8 * $mb,
         '(new MdParser\\Parser)->toAst(str_repeat("*x* ", 256 * 1024));'],
     /* md4c's own footnote bookkeeping reaches mdparser.parse_memory_limit
      * before the output reaches twice a 128M memory_limit, so this case uses
@@ -107,6 +111,7 @@ foreach ($cases as $name => [$limit, $code]) {
 ?>
 --EXPECT--
 OK: toAst stops at the next callback
+OK: toAst with shared spans stops at the next callback
 OK: toHtml stops at the next callback
 OK: html escape of one text run
 OK: xml escape of one text run

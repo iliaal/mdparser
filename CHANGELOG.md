@@ -69,6 +69,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   peak PHP memory (AMD EPYC 9V74 Linux x86-64, PHP 8.4.28). Returned arrays
   are unchanged; elapsed time did not clearly change.
 
+### Performance
+
+- For inputs of at least 1 KiB, `toAst()` can reuse identical formatting
+  spans (emphasis, strong, strikethrough, insert, underline, highlight,
+  superscript, subscript, spoiler and math) containing only a single
+  plain-text run of 1–24 bytes while the matching entry remains in its
+  cache slot. An 800-row shipment-status table used 3,036,496 instead of
+  4,528,760 bytes of incremental peak PHP memory (AMD EPYC 9V74 Linux
+  x86-64, PHP 8.4.28). Returned arrays are unchanged; elapsed time did not
+  clearly change.
+
 ## [0.9.1] - 2026-11-20
 
 ### Fixed
