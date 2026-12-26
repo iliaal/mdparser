@@ -119,10 +119,11 @@ paragraph. An empty list item is also recognized when only spaces or tabs
 follow its marker (`md_is_blank_to_eol`), so it does not interrupt a paragraph.
 
 The raw HTML opener patches relax length checks that were one byte too strict.
-In `md_is_html_comment` and `md_is_html_processing_instruction`, inline `<!--`
-and `<?` can be the last thing on their line. In
-`md_is_html_block_start_condition`, `<!--` can end the document. The CDATA
-opener has the same two limits and is not patched.
+In `md_is_html_comment`, `md_is_html_processing_instruction` and
+`md_is_html_cdata`, the complete inline `<!--`, `<?` and `<![CDATA[` openers
+can be the last thing on their line. In `md_is_html_block_start_condition`,
+`<!--` and `<![CDATA[` can end the document. The CDATA boundaries are
+covered by `tests/131_cdata_opener_boundaries.phpt`.
 
 Both sets are still unfixed upstream as of `f9e5eb23`. Drop each one when a
 refreshed md4c contains the equivalent check;

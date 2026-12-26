@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An empty list item with spaces or tabs after its marker, such as `1. `, no longer ends the paragraph above it.
 - Inline `<!--` and `<?` at the end of a line now open raw HTML that closes on a later line. Such a multi-line comment was shown as text with `unsafe` enabled, and `toAst()` and `toXml()` reported it as text.
 - `<!--` as the last bytes of a document starts an HTML block instead of a paragraph.
+- Inline `<![CDATA[` at the end of a line now opens raw HTML when its closer is on a later line; the same opener at the end of a document starts an HTML block. HTML, XML and AST treat the CDATA content as raw HTML rather than parsing it as Markdown; safe HTML still escapes it.
 - `toInlineHtml()` now parses a link or image title or closing `)` on a later line, a raw HTML tag whose attributes continue on the next line, emphasis delimiters at the start of a line, and the edge spaces of a multiline code span the same way `toHtml()` does when those lines are not indented. Its per-line `;` sentinel broke them.
 - With `smart` enabled, `toHtml()` and `toInlineHtml()` keep backslash-escaped quotes straight: `5\'10\"` renders as `5'10&quot;`, not `5’10”`.
 - With `smart` enabled, a closing quote or apostrophe right after another closing quote no longer renders as an opening one: `"She said 'hi'"` renders as `“She said ‘hi’”`, not `“She said ‘hi’“`, and `"Hi"'s` as `“Hi”’s`, not `“Hi”‘s`.
