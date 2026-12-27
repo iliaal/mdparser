@@ -106,6 +106,8 @@ typedef struct {
     int error;
     /* Entry initializes only the header, not the stack or text cache. */
     mda_frame stack[MDPARSER_MAX_AST_DEPTH];
+    /* Initialized only for documents eligible for sharing. */
+    mda_short_container short_block[32];
     zval single_text[128];       /* only indexed after initialization */
     unsigned char single_text_used[128];
 } mda_ctx;
@@ -752,6 +754,14 @@ static int mda_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
         case MD_BLOCK_TD:
             mda_share_short_container(c, c->short_cell, 0);
             return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
+        case MD_BLOCK_P:
+        case MD_BLOCK_LI:
+            /* A task item has a checked field and cannot share an ordinary
+             * item's node even when both have the same single text run. */
+            if (type == MD_BLOCK_P || zend_hash_num_elements(Z_ARRVAL_P(mda_top(c))) == 1) {
+                mda_share_short_container(c, c->short_block, type);
+            }
+            return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
         case MD_BLOCK_CODE:
         case MD_BLOCK_HTML:
             mda_finish_literal(c);
@@ -912,6 +922,9 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
     memset(&c, 0, offsetof(mda_ctx, stack));
     /* Small excerpts rarely repeat enough text or attributes to amortize sharing. */
     c.share_text = len >= 1024;
+    if (c.share_text) {
+        memset(c.short_block, 0, sizeof(c.short_block));
+    }
     c.wikilinks_enabled = (parser_flags & MD_FLAG_WIKILINKS) != 0;
 
     /* stack[0] is the document root. */
