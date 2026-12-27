@@ -83,6 +83,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   4,528,760 bytes of incremental peak PHP memory (AMD EPYC 9V74 Linux
   x86-64, PHP 8.4.28). Returned arrays are unchanged; elapsed time did not
   clearly change.
+- For inputs of at least 1 KiB, `toAst()` also shares identical paragraphs
+  and ordinary tight list items containing only one plain-text run of 1–24
+  bytes while their per-parse cache entry remains present. An 800-item
+  dispatch status list used 214,976 instead of 497,200 bytes of incremental
+  peak PHP memory (PHP 8.4.28, AMD EPYC 9V74 Linux x86-64); a mixed task and
+  status list used 566,576 instead of 631,360 bytes. Task state, complex
+  children and returned arrays are unchanged. Timing ranges overlapped.
 
 ## [0.9.1] - 2026-11-20
 
