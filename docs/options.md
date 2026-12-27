@@ -208,7 +208,8 @@ Each toggle enables one GFM feature. All default to `true`.
 
 ### `tables: bool = true`
 
-GFM pipe tables (`| a | b |`...).
+GFM pipe tables (`| a | b |`...). Write a pipe inside a cell as `\|`, in
+code spans too. With `latexMath`, `\|` inside math stays the TeX command.
 
 ### `strikethrough: bool = true`
 

@@ -149,6 +149,17 @@ which also bounds the work. A header that is the whole paragraph keeps md4c's
 rule: its cell count can differ. Drop them when a refreshed md4c passes
 `tests/128_table_block_boundaries.phpt`.
 
+The escaped-pipe patch follows cmark-gfm, which turns `\|` into `|` in a whole
+table cell before it parses the cell. Stock md4c does so only where a backslash
+escape works. `md_process_table_block_contents` sets `unescape_pipes` for a
+table with a backslash in it, and `md_process_inlines` then drops the backslash
+of `\|` in code spans, raw HTML and autolinks. The AST renderer keeps pointers
+to text, so text goes out as slices of the input; raw HTML goes through
+`ctx->buffer` to stay one event. Known differences from cmark-gfm: TeX math
+keeps `\|`, and a reference label or an email autolink with `\|` in a cell is
+matched with its backslash. Drop the patch when a refreshed md4c passes
+`tests/132_table_cell_escaped_pipes.phpt`.
+
 The embedding hook is in `md_parse`. When `MD_PARSER_BAILOUT_GUARD` is
 defined, the call to `md_process_doc` runs inside the wrapper-provided guard.
 A Zend memory-limit bailout can otherwise jump past md4c's cleanup and leak

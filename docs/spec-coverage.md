@@ -34,7 +34,7 @@ the CommonMark spec:
 
 | Extension | Spec | Test coverage |
 |---|---|---|
-| Tables | [GFM §4.10](https://github.github.com/gfm/#tables-extension-) | `tests/002_option_effects.phpt`, `tests/128_table_block_boundaries.phpt` |
+| Tables | [GFM §4.10](https://github.github.com/gfm/#tables-extension-) | `tests/002_option_effects.phpt`, `tests/128_table_block_boundaries.phpt`, `tests/132_table_cell_escaped_pipes.phpt` |
 | Strikethrough | [GFM §6.5](https://github.github.com/gfm/#strikethrough-extension-) | `tests/000_smoke.phpt`, `tests/002_option_effects.phpt` |
 | Task lists | [GFM §5.3](https://github.github.com/gfm/#task-list-items-extension-) | `tests/000_smoke.phpt` |
 | Autolinks | [GFM §6.9](https://github.github.com/gfm/#autolinks-extension-) | `tests/000_smoke.phpt` |
@@ -51,7 +51,7 @@ where mdparser's output differs from theirs. Pinned baselines:
 
 | Library | Fixtures | Match | Why divergences exist |
 |---|---|---|---|
-| Parsedown | 64 | 42 (66%) | Parsedown diverges from CommonMark on escaping, nested lists, whitespace. Moved from 40 with the md4c backend swap; the test was regenerated in `b5a491b`. |
+| Parsedown | 64 | 41 (64%) | Parsedown diverges from CommonMark on escaping, nested lists, whitespace, and from GFM on `\|` in a table's code spans. Moved from 40 with the md4c backend swap (`b5a491b`), then to 41 when that `\|` became a pipe. |
 | cebe/markdown (GFM) | 15 | 4 (27%) | cebe's GFM implementation diverges on tables, dense list markers |
 | michelf (Gruber 1.0.3) | 23 | 1 (4%) | Different spec era entirely (Gruber 2004); kept as documentation |
 

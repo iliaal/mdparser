@@ -321,6 +321,10 @@ struct MD_CTX_tag {
     int consecutive_blank_lines;
     int last_n_implicit_parents_beg;
     int last_n_implicit_parents_end;
+
+    /* mdparser local patch (see vendor/VENDOR.md): we are processing a table
+     * with a backslash in it, so its cells may have "\|". */
+    int unescape_pipes;
 };
 
 enum MD_LINETYPE_tag {
@@ -5010,6 +5014,21 @@ abort:
     return ret;
 }
 
+/* mdparser local patch (see vendor/VENDOR.md): copy str without the backslash
+ * of each "\|" and return the new size. */
+static SZ
+md_unescape_pipes(CHAR* dst, const CHAR* str, SZ size)
+{
+    SZ i, n = 0;
+
+    for(i = 0; i < size; i++) {
+        if(str[i] == _T('\\')  &&  i+1 < size  &&  str[i+1] == _T('|'))
+            i++;
+        dst[n++] = str[i];
+    }
+    return n;
+}
+
 static int
 md_enter_leave_span_wikilink(MD_CTX* ctx, int enter, const CHAR* target, SZ target_size)
 {
@@ -5082,6 +5101,28 @@ md_process_inlines(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines)
         /* Process the text up to the next mark or end-of-line. */
         tmp = (line->end < mark->beg ? line->end : mark->beg);
         if(tmp > off) {
+            /* mdparser local patch (see vendor/VENDOR.md): "\|" in a table
+             * cell is a pipe here too. Elsewhere it has its own mark. TeX
+             * keeps it, as "\|" is a command there. */
+            if(ctx->unescape_pipes  &&  text_type != MD_TEXT_LATEXMATH) {
+                const CHAR* pipe = md_memchr(STR(off), _T('|'), tmp - off);
+
+                if(pipe != NULL  &&  text_type == MD_TEXT_HTML) {
+                    SZ size;
+                    MD_TEMP_BUFFER((tmp - off) * sizeof(CHAR));
+                    size = md_unescape_pipes(ctx->buffer, STR(off), tmp - off);
+                    MD_TEXT(text_type, ctx->buffer, size);
+                    off = tmp;
+                } else while(pipe != NULL) {
+                    /* The callback may keep this pointer, so pass slices of
+                     * the input, not a temporary buffer. */
+                    if(pipe > STR(off)  &&  pipe[-1] == _T('\\')) {
+                        MD_TEXT(text_type, STR(off), (SZ)(pipe-1 - STR(off)));
+                        off = (OFF)(pipe - ctx->text);
+                    }
+                    pipe = md_memchr(pipe+1, _T('|'), (SZ)(STR(tmp) - (pipe+1)));
+                }
+            }
             MD_TEXT(text_type, STR(off), tmp - off);
             off = tmp;
         }
@@ -5304,6 +5345,14 @@ md_process_inlines(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines)
                     if(mark->flags & MD_MARK_OPENER)
                         closer->flags |= MD_MARK_VALIDPERMISSIVEAUTOLINK;
 
+                    /* mdparser local patch (see vendor/VENDOR.md): "\|" in a
+                     * table cell is a pipe. */
+                    if(ctx->unescape_pipes  &&  md_memchr(dest, _T('|'), dest_size) != NULL) {
+                        MD_TEMP_BUFFER((dest_size + 7) * sizeof(CHAR));
+                        dest_size = md_unescape_pipes(ctx->buffer + 7, dest, dest_size);
+                        dest = ctx->buffer + 7;
+                    }
+
                     if(opener->ch == '.' ||
                         (ISANYOF2_(opener->ch, _T('@'), _T('<')) && (opener->flags & MD_MARK_AUTOLINK_MISSING_MAILTO)))
                     {
@@ -5312,7 +5361,7 @@ md_process_inlines(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines)
                         memcpy(ctx->buffer,
                                 (opener->ch == '.' ? _T("http://") : _T("mailto:")),
                                 7 * sizeof(CHAR));
-                        memcpy(ctx->buffer + 7, dest, (dest_size-7) * sizeof(CHAR));
+                        memmove(ctx->buffer + 7, dest, (dest_size-7) * sizeof(CHAR));
                         dest = ctx->buffer;
                     }
 
@@ -5544,6 +5593,10 @@ md_process_table_block_contents(MD_CTX* ctx, int col_count, const MD_LINE* lines
 
     md_analyze_table_alignment(ctx, lines[1].beg, lines[1].end, align, col_count);
 
+    /* mdparser local patch (see vendor/VENDOR.md). */
+    ctx->unescape_pipes = (md_memchr(STR(lines[0].beg), _T('\\'),
+                        lines[n_lines-1].end - lines[0].beg) != NULL);
+
     MD_ENTER_BLOCK(MD_BLOCK_THEAD, NULL);
     MD_CHECK(md_process_table_row(ctx, MD_BLOCK_TH,
                         lines[0].beg, lines[0].end, align, col_count));
@@ -5557,6 +5610,8 @@ md_process_table_block_contents(MD_CTX* ctx, int col_count, const MD_LINE* lines
         }
         MD_LEAVE_BLOCK(MD_BLOCK_TBODY, NULL);
     }
+
+    ctx->unescape_pipes = false;
 
 abort:
     free(align);
