@@ -90,6 +90,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   peak PHP memory (PHP 8.4.28, AMD EPYC 9V74 Linux x86-64); a mixed task and
   status list used 566,576 instead of 631,360 bytes. Task state, complex
   children and returned arrays are unchanged. Timing ranges overlapped.
+- For inputs of at least 1 KiB, `toAst()` reuses identical inline raw HTML
+  fragments of up to 64 bytes without NULs while their per-parse cache
+  entry remains present. An 800-row synthetic shipment-status table
+  with repeated span and line-break tags used 3,239,360 instead of
+  4,230,120 bytes of incremental peak PHP memory (PHP 8.4.28, AMD EPYC
+  9V74 Linux x86-64). Returned arrays are unchanged; unique tags and
+  plain text retain their previous memory use.
 
 ## [0.9.1] - 2026-11-20
 
