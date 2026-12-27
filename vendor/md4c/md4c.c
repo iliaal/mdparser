@@ -7124,6 +7124,9 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
                     if(html_block_type == 6 || html_block_type == 7) {
                         line->type = MD_LINE_BLANK;
                         line->indent = 0;
+                        /* mdparser local patch (see vendor/VENDOR.md) */
+                        ctx->last_line_has_list_loosening_effect = (n_parents > 0  &&
+                                ctx->containers[n_parents-1].ch != _T('>'));
                         break;
                     }
                 }
@@ -7142,7 +7145,9 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
                     line->indent -= ctx->code_indent_offset;
                 else
                     line->indent = 0;
-                ctx->last_line_has_list_loosening_effect = false;
+                /* mdparser local patch (see vendor/VENDOR.md) */
+                ctx->last_line_has_list_loosening_effect = (n_parents > 0  &&
+                        ctx->containers[n_parents-1].ch != _T('>'));
             } else {
                 line->type = MD_LINE_BLANK;
                 ctx->consecutive_blank_lines++;
@@ -7487,8 +7492,14 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
 
     *p_end = off;
 
-    /* If we belong to a list after seeing a blank line, the list is loose. */
-    if(prev_line_has_list_loosening_effect  &&  line->type != MD_LINE_BLANK  &&  n_parents + n_brothers > 0) {
+    /* If we belong to a list after seeing a blank line, the list is loose.
+     * mdparser local patch (see vendor/VENDOR.md): an empty new item or block
+     * quote counts too, but more of the same indented code block does not. */
+    if(prev_line_has_list_loosening_effect  &&  n_parents + n_brothers > 0  &&
+       (line->type != MD_LINE_BLANK  ||  n_brothers + n_children > 0)  &&
+       !(line->type == MD_LINE_INDENTEDCODE  &&  pivot_line->type == MD_LINE_INDENTEDCODE  &&
+         n_parents == ctx->n_containers))
+    {
         MD_CONTAINER* c = &ctx->containers[n_parents + n_brothers - 1];
         if(c->ch != _T('>')) {
             MD_BLOCK* block = (MD_BLOCK*) (((char*)ctx->block_bytes) + c->block_byte_off);
