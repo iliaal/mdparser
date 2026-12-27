@@ -1374,7 +1374,9 @@ md_is_html_cdata(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines, OFF beg, OF
 
     OFF off = beg;
 
-    if(off + open_size >= lines[0].end)
+    /* mdparser local patch (see vendor/VENDOR.md): the complete CDATA
+     * opener may be the last thing on this line. */
+    if(off + open_size > lines[0].end)
         return false;
     if(memcmp(STR(off), open_str, open_size * sizeof(CHAR)) != 0)
         return false;
@@ -6594,8 +6596,9 @@ md_is_html_block_start_condition(MD_CTX* ctx, OFF beg)
         if(off + 1 < ctx->size  &&  ISALPHA(off+1))
             return 4;
 
-        /* Check for type 5: <![CDATA[ */
-        if(off + 8 < ctx->size) {
+        /* Check for type 5: <![CDATA[
+         * mdparser local patch: the complete opener may end the document. */
+        if(off + 8 <= ctx->size) {
             if(md_ascii_eq(STR(off), _T("![CDATA["), 8))
                 return 5;
         }
