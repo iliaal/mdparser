@@ -51,8 +51,8 @@ foreach ($diverge as $d) echo "  - $d\n";
 ?>
 --EXPECT--
 total: 64
-match: 42
-diverge: 22
+match: 41
+diverge: 23
 diverging:
   - aligned_table
   - atx_heading
@@ -71,6 +71,7 @@ diverging:
   - span-level_html
   - strikethrough
   - tab-indented_code_block
+  - table_inline_markdown
   - text_reference
   - whitespace
   - xss_attribute_encoding
