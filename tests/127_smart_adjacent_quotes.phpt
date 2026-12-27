@@ -28,6 +28,7 @@ foreach ([
     '一："二"',
     '&#8212;"q" &euro;"q" &amp;"q"',
     "--\"\xF0\x90\x90\x80\" --\"\xF0\x9F",
+    'He said--"😀 yes" and x="€5", then "hi."😀 --"、',
     "- \"open\n- --\"new item\"",
 ] as $source) {
     $html = $p->toHtml($source);
@@ -102,6 +103,7 @@ foreach ($ranges as [$first, $last]) {
 <p>一：“二”</p>
 <p>—“q” €”q” &amp;“q”</p>
 <p>–“𐐀” –“�</p>
+<p>He said–“😀 yes” and x=“€5”, then “hi.”😀 –”、</p>
 <ul>
 <li>“open</li>
 <li>–“new item”</li>
