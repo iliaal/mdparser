@@ -302,6 +302,11 @@ struct MD_CTX_tag {
     int n_block_bytes;
     int alloc_block_bytes;
 
+    /* Incremental reference-definition probe for the current paragraph. */
+    MD_SIZE ref_def_probe_line;
+    MD_SIZE ref_def_pending_line;
+    CHAR ref_def_pending_closer;
+
     /* Pending count of blank lines not yet reported as MD_BLOCK_BLANK.
      * Used only with MD_FLAG_PRESERVEBLANKLINES. */
     unsigned n_blank_lines;
@@ -2325,7 +2330,7 @@ struct MD_LINK_ATTR_tag {
 static int
 md_is_link_label(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines, OFF beg,
                  OFF* p_end, MD_SIZE* p_beg_line_index, MD_SIZE* p_end_line_index,
-                 OFF* p_contents_beg, OFF* p_contents_end)
+                 OFF* p_contents_beg, OFF* p_contents_end, CHAR* p_pending)
 {
     OFF off = beg;
     OFF contents_beg = 0;
@@ -2393,6 +2398,8 @@ md_is_link_label(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines, OFF beg,
             break;
     }
 
+    if(p_pending != NULL)
+        *p_pending = _T(']');
     return false;
 }
 
@@ -2520,7 +2527,7 @@ md_is_link_destination(MD_CTX* ctx, OFF beg, OFF max_end, OFF* p_end,
 static int
 md_is_link_title(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines, OFF beg,
                  OFF* p_end, MD_SIZE* p_beg_line_index, MD_SIZE* p_end_line_index,
-                 OFF* p_contents_beg, OFF* p_contents_end)
+                 OFF* p_contents_beg, OFF* p_contents_end, CHAR* p_pending)
 {
     OFF off = beg;
     CHAR closer_char;
@@ -2574,6 +2581,8 @@ md_is_link_title(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines, OFF beg,
         line_index++;
     }
 
+    if(p_pending != NULL)
+        *p_pending = closer_char;
     return false;
 }
 
@@ -2583,11 +2592,16 @@ md_is_link_title(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines, OFF beg,
  * number of lines forming it). Unless check_only is set, the definition is
  * stored for resolving any links referring to it (mdparser local patch).
  *
+ * A probe can also report an unfinished label/title delimiter in p_pending;
+ * '\n' means the destination may start on the next line. Check this before
+ * accepting the return value, since an unfinished optional title can follow
+ * an otherwise valid definition.
+ *
  * Returns -1 in case of an error (out of memory).
  */
 static int
 md_is_link_reference_definition(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines,
-                                bool check_only, bool* p_has_title)
+                                bool check_only, bool* p_has_title, CHAR* p_pending)
 {
     OFF label_contents_beg;
     OFF label_contents_end;
@@ -2609,7 +2623,7 @@ md_is_link_reference_definition(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lin
     /* Link label. */
     if(!md_is_link_label(ctx, lines, n_lines, lines[0].beg,
                 &off, &label_contents_line_index, &line_index,
-                &label_contents_beg, &label_contents_end))
+                &label_contents_beg, &label_contents_end, p_pending))
         return false;
     label_is_multiline = (label_contents_line_index != line_index);
 
@@ -2623,8 +2637,11 @@ md_is_link_reference_definition(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lin
         off++;
     if(off >= lines[line_index].end) {
         line_index++;
-        if(line_index >= n_lines)
+        if(line_index >= n_lines) {
+            if(p_pending != NULL)
+                *p_pending = _T('\n');
             return false;
+        }
         off = lines[line_index].beg;
     }
 
@@ -2637,7 +2654,7 @@ md_is_link_reference_definition(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lin
      * more follows on its last line. */
     if(md_is_link_title(ctx, lines + line_index, n_lines - line_index, off,
                 &off, &title_contents_line_index, &tmp_line_index,
-                &title_contents_beg, &title_contents_end)
+                &title_contents_beg, &title_contents_end, p_pending)
         &&  off >= lines[line_index + tmp_line_index].end)
     {
         has_title = true;
@@ -2817,7 +2834,7 @@ md_is_inline_link_spec(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines,
     /* (Optional) title. */
     if(md_is_link_title(ctx, lines + line_index, n_lines - line_index, off,
                 &off, &title_contents_line_index, &tmp_line_index,
-                &title_contents_beg, &title_contents_end))
+                &title_contents_beg, &title_contents_end, NULL))
     {
         title_is_multiline = (tmp_line_index != title_contents_line_index);
         title_contents_line_index += line_index;
@@ -5639,7 +5656,7 @@ abort:
 #define MD_BLOCK_LOOSE_LIST         0x04
 #define MD_BLOCK_SETEXT_HEADER      0x08
 #define MD_BLOCK_NO_TABLE           0x10    /* mdparser local patch (see vendor/VENDOR.md) */
-#define MD_BLOCK_NOT_SINGLE_DEFS    0x20    /* mdparser local patch (see vendor/VENDOR.md) */
+#define MD_BLOCK_NOT_DEFS           0x20    /* mdparser local patch (see vendor/VENDOR.md) */
 
 struct MD_BLOCK_tag {
     MD_BLOCKTYPE type  :  8;
@@ -6114,6 +6131,9 @@ md_start_new_block(MD_CTX* ctx, const MD_LINE_ANALYSIS* line)
     block->n_lines = 0;
 
     ctx->current_block = block;
+    ctx->ref_def_probe_line = 0;
+    ctx->ref_def_pending_line = 0;
+    ctx->ref_def_pending_closer = 0;
     return 0;
 }
 
@@ -6151,7 +6171,7 @@ md_consume_link_reference_definitions(MD_CTX* ctx)
         }
 
         if(n_consumed == 0) {
-            n_consumed = md_is_link_reference_definition(ctx, lines + n, n_lines - n, false, NULL);
+            n_consumed = md_is_link_reference_definition(ctx, lines + n, n_lines - n, false, NULL, NULL);
             if(n_consumed < 0)
                 return -1;
         }
@@ -6184,6 +6204,9 @@ md_consume_link_reference_definitions(MD_CTX* ctx)
         ctx->current_block->n_lines -= n;
         ctx->n_block_bytes -= n * sizeof(MD_LINE);
     }
+    ctx->ref_def_probe_line = 0;
+    ctx->ref_def_pending_line = 0;
+    ctx->ref_def_pending_closer = 0;
 
     if(inject_hr) {
         MD_BLOCK* hr_block;
@@ -7012,28 +7035,66 @@ md_line_indentation(MD_CTX* ctx, unsigned total_indent, OFF beg, OFF* p_end)
 static const MD_LINE_ANALYSIS md_dummy_blank_line = { MD_LINE_BLANK, 0, 0, 0, 0, 0 };
 
 /* mdparser local patch (see vendor/VENDOR.md): only discard a paragraph made
- * entirely of complete single-line link definitions. Cache a failed probe so
- * repeated block candidates cannot rescan a long definition prefix. */
+ * entirely of complete link definitions. Remember the verified prefix and
+ * scan an unfinished label/title only for its closer before retrying it. */
 static int
-md_end_single_line_definitions(MD_CTX* ctx, bool require_title_on_last)
+md_end_link_definitions(MD_CTX* ctx, bool require_title_on_last)
 {
     MD_BLOCK* block = ctx->current_block;
     const MD_LINE* lines = (const MD_LINE*) (block + 1);
     bool last_has_title = false;
     MD_SIZE i;
 
-    if(block->flags & MD_BLOCK_NOT_SINGLE_DEFS)
+    if(block->flags & MD_BLOCK_NOT_DEFS)
         return 0;
 
-    for(i = 0; i < block->n_lines; i++) {
-        if(((ctx->parser.flags & MD_FLAG_FOOTNOTES)  &&
+    if(ctx->ref_def_pending_closer != 0) {
+        CHAR closer = ctx->ref_def_pending_closer;
+        bool retry = (closer == _T('\n'));
+
+        for(i = ctx->ref_def_pending_line; i < block->n_lines && !retry; i++) {
+            OFF off;
+            for(off = lines[i].beg; off < lines[i].end; off++) {
+                if(CH(off) == _T('\\') && off+1 < lines[i].end && ISPUNCT(off+1)) {
+                    off++;
+                } else if(CH(off) == closer ||
+                          (closer == _T(')') && CH(off) == _T('(')) ||
+                          (closer == _T(']') && CH(off) == _T('['))) {
+                    retry = true;
+                    break;
+                }
+            }
+        }
+        ctx->ref_def_pending_line = block->n_lines;
+        if(!retry)
+            return 0;
+        ctx->ref_def_pending_closer = 0;
+    }
+
+    for(i = ctx->ref_def_probe_line; i < block->n_lines; ) {
+        int consumed;
+        CHAR pending = 0;
+
+        ctx->ref_def_probe_line = i;
+        if((ctx->parser.flags & MD_FLAG_FOOTNOTES)  &&
             lines[i].beg + 1 < lines[i].end  &&
-            CH(lines[i].beg) == _T('[')  &&  CH(lines[i].beg+1) == _T('^'))  ||
-           md_is_link_reference_definition(ctx, lines + i, 1, true, &last_has_title) != 1)
+            CH(lines[i].beg) == _T('[')  &&  CH(lines[i].beg+1) == _T('^'))
         {
-            block->flags |= MD_BLOCK_NOT_SINGLE_DEFS;
+            block->flags |= MD_BLOCK_NOT_DEFS;
             return 0;
         }
+        consumed = md_is_link_reference_definition(ctx, lines + i,
+                        block->n_lines - i, true, &last_has_title, &pending);
+        if(pending != 0) {
+            ctx->ref_def_pending_closer = pending;
+            ctx->ref_def_pending_line = block->n_lines;
+            return 0;
+        }
+        if(consumed <= 0) {
+            block->flags |= MD_BLOCK_NOT_DEFS;
+            return 0;
+        }
+        i += consumed;
     }
     if(require_title_on_last  &&  !last_has_title)
         return 0;
@@ -7098,7 +7159,7 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
      * there would change table-header eligibility and lazy continuations. */
     if(pivot_line->type == MD_LINE_TEXT  &&  ctx->current_block != NULL  &&
        ctx->current_block->type == MD_BLOCK_P  &&  ctx->current_block->n_lines > 0  &&
-       !(ctx->current_block->flags & MD_BLOCK_NOT_SINGLE_DEFS)  &&
+       !(ctx->current_block->flags & MD_BLOCK_NOT_DEFS)  &&
        off < ctx->size  &&  !ISNEWLINE(off))
     {
         const MD_LINE* first_line = (const MD_LINE*) (ctx->current_block + 1);
@@ -7122,7 +7183,7 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
             }
 
             if(starts_block) {
-                MD_CHECK(md_end_single_line_definitions(ctx, maybe_title));
+                MD_CHECK(md_end_link_definitions(ctx, maybe_title));
                 if(ctx->current_block == NULL)
                     pivot_line = &md_dummy_blank_line;
             }
