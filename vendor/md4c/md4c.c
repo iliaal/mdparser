@@ -3978,7 +3978,7 @@ md_bracket_opener(MD_CTX* ctx, int opener_index)
 
 /* Forward declaration. */
 static void md_analyze_link_contents(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines,
-                                     int mark_beg, int mark_end);
+                                     int mark_beg, int mark_end, bool allow_autolinks);
 
 /* Try to resolve a bracket pair as a wiki link '[[destination]]' or
  * '[[destination|label]]'.
@@ -4060,7 +4060,7 @@ md_resolve_bracket_wikilink(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines,
     *last_link_end = closer->end;
 
     if(delim != NULL)
-        md_analyze_link_contents(ctx, lines, n_lines, delim_index+1, closer_index);
+        md_analyze_link_contents(ctx, lines, n_lines, delim_index+1, closer_index, false);
 
     *p_closer_index = next_closer->next;
     return true;
@@ -4239,35 +4239,9 @@ md_resolve_bracket_link(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines,
             *last_img_end = closer->end;
         }
 
-        md_analyze_link_contents(ctx, lines, n_lines, opener_index+1, closer_index);
-
-        /* If the link text is formed by nothing but permissive autolink,
-         * suppress the autolink.
-         * See https://github.com/mity/md4c/issues/152 for more info. */
-        if(ctx->parser.flags & MD_FLAG_PERMISSIVEAUTOLINKS) {
-            MD_MARK* first_nested;
-
-            first_nested = opener + 1;
-            while(first_nested->ch == _T('D')  &&  first_nested < closer)
-                first_nested++;
-
-            /* Note the autolink closer is not necessarily the last mark
-             * before the closer bracket: Resolved entity or escape marks
-             * may live inside the autolink. */
-            if((first_nested->flags & MD_MARK_RESOLVED)  &&
-               first_nested->beg == opener->end  &&
-               /* mdparser local patch (performance; see vendor/VENDOR.md): ISANYOF3_ instead of ISANYOF_ */
-               ISANYOF3_(first_nested->ch, _T('@'), _T(':'), _T('.'))  &&
-               ctx->marks[first_nested->next].end == closer->beg)
-            {
-                MD_MARK* last_nested = &ctx->marks[first_nested->next];
-
-                first_nested->ch = _T('D');
-                first_nested->flags &= ~MD_MARK_RESOLVED;
-                last_nested->ch = _T('D');
-                last_nested->flags &= ~MD_MARK_RESOLVED;
-            }
-        }
+        /* mdparser local patch (GFM autolink boundaries; see vendor/VENDOR.md):
+         * no permissive autolinks in link text or an image description. */
+        md_analyze_link_contents(ctx, lines, n_lines, opener_index+1, closer_index, false);
     }
 
     return 0;
@@ -4672,6 +4646,25 @@ md_analyze_permissive_autolink_segment(MD_CTX* ctx, OFF off, OFF end, OFF* p_end
     return n_components;
 }
 
+/* Whether an e-mail autolink can start at `beg`, right after a character that
+ * is not whitespace. An '@' in the user info of a URL the parser left as text
+ * is not an e-mail. Stopping at the previous '@' keeps the scan linear. */
+static bool
+md_is_email_autolink_start(MD_CTX* ctx, OFF line_beg, OFF beg)
+{
+    OFF off = beg;
+
+    if(ISALNUM(beg-1)  ||  ISANYOF(beg-1, _T(".-_+")))
+        return false;
+
+    while(off > line_beg  &&  !ISWHITESPACE(off-1)  &&  CH(off-1) != _T('@')) {
+        off--;
+        if(md_ascii_eq(STR(off), _T("://"), 3))
+            return false;
+    }
+    return true;
+}
+
 static void
 md_analyze_permissive_autolink(MD_CTX* ctx, int mark_index)
 {
@@ -4710,8 +4703,17 @@ md_analyze_permissive_autolink(MD_CTX* ctx, int mark_index)
         MD_MARK* mark;
 
         mark = md_scan_left_for_resolved_mark(ctx, left_cursor, beg-1, &left_cursor);
-        if(mark == NULL  ||  !(mark->flags & MD_MARK_OPENER))
-            return;
+        if(mark == NULL  ||  !(mark->flags & MD_MARK_OPENER)) {
+            /* mdparser local patch (GFM autolink boundaries; see
+             * vendor/VENDOR.md): as in cmark-gfm, a URL can follow anything
+             * but an ASCII letter, and an e-mail anything that is not part of
+             * a longer address. Unlike there, neither starts right after '>',
+             * since '<a href="...">https://...</a>' is a link already. */
+            if(opener->ch == '.'  ||  CH(beg-1) == _T('>')  ||
+               (opener->ch == ':'  &&  ISALPHA(beg-1))  ||
+               (opener->ch == '@'  &&  !md_is_email_autolink_start(ctx, line_beg, beg)))
+                return;
+        }
     }
 
     /* Scan for hostname segment. Hostname is mandatory. With an explicit scheme
@@ -4721,7 +4723,20 @@ md_analyze_permissive_autolink(MD_CTX* ctx, int mark_index)
             _T('.'), NULL, _T("-_"), &right_cursor) < (opener->ch == ':' ? 1 : 2))
         return;
 
-    if(opener->ch != '@') {
+    /* As in cmark-gfm, an e-mail host ends with a letter ("pkg@1.2.3" is text)
+     * and isn't cut short at '-', '_' or '@', unless the '_' is a delimiter.
+     * An XMPP address with a resource stays text. */
+    if(opener->ch == '@') {
+        if(!ISALPHA(end-1))
+            return;
+        if(end < line_end) {
+            if(ISANYOF3(end, _T('-'), _T('_'), _T('@'))  &&
+               md_scan_right_for_resolved_mark(ctx, right_cursor, end, &right_cursor) == NULL)
+                return;
+            if(CH(end) == _T('/')  &&  CH(beg) == _T('x')  &&  !(opener->flags & MD_MARK_AUTOLINK_MISSING_MAILTO))
+                return;
+        }
+    } else {
         /* Scan for optional port number. */
         if(end+1 < line_end  &&  CH(end) == _T(':')  &&  ISDIGIT(end+1)) {
             end += 2;
@@ -4831,9 +4846,8 @@ md_analyze_permissive_autolink(MD_CTX* ctx, int mark_index)
     /* Verify there's line boundary, whitespace, allowed punctuation or
      * resolved closer mark just after the suspected autolink. (Anything we
      * have excluded from the URL tail above is a fine follower too.) */
-    if(!tail_trimmed && end < line_end && !ISUNICODEWHITESPACE(end) &&
-            !ISANYOF(end, _T(")}].!?,;")) &&
-            !(opener->ch != '@' && ISANYOF(end, _T(":*_~'\"<")))) {
+    if(opener->ch != '@' && !tail_trimmed && end < line_end && !ISUNICODEWHITESPACE(end) &&
+            !ISANYOF(end, _T(")}].!?,;:*_~'\"<"))) {
         MD_MARK* mark;
 
         mark = md_scan_right_for_resolved_mark(ctx, right_cursor, end, &right_cursor);
@@ -4979,7 +4993,7 @@ md_analyze_inlines(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines, int table
     }
 
     /* (3) Emphasis and strong emphasis; permissive autolinks. */
-    md_analyze_link_contents(ctx, lines, n_lines, 0, ctx->n_marks);
+    md_analyze_link_contents(ctx, lines, n_lines, 0, ctx->n_marks, true);
 
 abort:
     return ret;
@@ -4987,7 +5001,7 @@ abort:
 
 static void
 md_analyze_link_contents(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines,
-                         int mark_beg, int mark_end)
+                         int mark_beg, int mark_end, bool allow_autolinks)
 {
     static const MD_MARK_MASK empty_mask = { 0, 0 };
     int i;
@@ -4996,7 +5010,7 @@ md_analyze_link_contents(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines,
      * per-call mark character arrays. */
     md_analyze_marks(ctx, lines, n_lines, mark_beg, mark_end, ctx->emph_mark_mask, empty_mask);
 
-    if(ctx->parser.flags & MD_FLAG_PERMISSIVEAUTOLINKS) {
+    if(allow_autolinks  &&  (ctx->parser.flags & MD_FLAG_PERMISSIVEAUTOLINKS)) {
         /* These have to be processed last, as they may be greedy and expand
          * from their original mark. Also their implementation must be careful
          * not to cross any (previously) resolved marks when doing so. */
