@@ -192,6 +192,19 @@ keeps `\|`, and a reference label or an email autolink with `\|` in a cell is
 matched with its backslash. Drop the patch when a refreshed md4c passes
 `tests/132_table_cell_escaped_pipes.phpt`.
 
+The autolink-boundary patches follow cmark-gfm. In
+`md_analyze_permissive_autolink`, a URL with a scheme can follow anything but an
+ASCII letter or `>`, and an e-mail address anything but `>` and the characters
+of a longer address (`md_is_email_autolink_start`); stock md4c wants whitespace,
+an opening bracket or an opening mark. An e-mail can end before any character
+but `-`, `_` and `@`, and its host must end in a letter. Known differences from
+cmark-gfm: nothing is linked right after `>`, and an address in the user info of
+a URL that md4c leaves as text stays text. `md_analyze_link_contents` takes
+`allow_autolinks`, which is false for link text, image descriptions and wiki
+links; stock md4c nests a link there unless the URL is the whole text. These
+spots are still unfixed upstream as of `f9e5eb23`. Drop the patches when a
+refreshed md4c passes `tests/137_autolink_boundaries.phpt`.
+
 The embedding hook is in `md_parse`. When `MD_PARSER_BAILOUT_GUARD` is
 defined, the call to `md_process_doc` runs inside the wrapper-provided guard.
 A Zend memory-limit bailout can otherwise jump past md4c's cleanup and leak
