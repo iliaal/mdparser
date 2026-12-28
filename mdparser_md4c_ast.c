@@ -109,6 +109,7 @@ typedef struct {
     mda_frame stack[MDPARSER_MAX_AST_DEPTH];
     /* Initialized only for documents eligible for sharing. */
     mda_short_container short_block[32];
+    mda_short_container short_stateful_block[32];
     zval single_text[128];       /* only indexed after initialization */
     unsigned char single_text_used[128];
 } mda_ctx;
@@ -508,8 +509,9 @@ static zend_always_inline bool mda_push(mda_ctx *c, zval *node)
     return mda_push_ex(c, node, NULL);
 }
 
-/* A field-less container with one borrowed plain-text run and no
- * materialized children is identical to another of the same kind. */
+/* A container with one borrowed plain-text run and no materialized
+ * children is identical to another with the same kind (including any
+ * additional fields encoded in the caller's cache key). */
 static void mda_share_short_container(mda_ctx *c, mda_short_container *cache, int kind)
 {
     mda_frame *f = &c->stack[c->depth];
@@ -776,7 +778,6 @@ static int mda_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
 static int mda_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
 {
     mda_ctx *c = userdata;
-    (void)detail;
     switch (type) {
         case MD_BLOCK_DOC: return 0;
         case MD_BLOCK_THEAD: c->in_thead--; return 0;
@@ -787,12 +788,27 @@ static int mda_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
             mda_share_short_container(c, c->short_cell, 0);
             return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
         case MD_BLOCK_P:
-        case MD_BLOCK_LI:
-            /* A task item has a checked field and cannot share an ordinary
-             * item's node even when both have the same single text run. */
-            if (type == MD_BLOCK_P || zend_hash_num_elements(Z_ARRVAL_P(mda_top(c))) == 1) {
+            mda_share_short_container(c, c->short_block, type);
+            return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
+        case MD_BLOCK_LI: {
+            /* The checked field distinguishes task variants from ordinary
+             * items. Use the constructed node, not closer task metadata. */
+            HashTable *node = Z_ARRVAL_P(mda_top(c));
+            if (zend_hash_num_elements(node) == 1) {
                 mda_share_short_container(c, c->short_block, type);
+            } else {
+                zval *checked = zend_hash_find(node, mda_key_checked);
+                if (checked != NULL) {
+                    mda_share_short_container(c, c->short_stateful_block,
+                        Z_TYPE_P(checked) == IS_TRUE ? 1 : 0);
+                }
             }
+            return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
+        }
+        case MD_BLOCK_H:
+            /* Levels 1..6 use kinds 2..7, disjoint from task states 0..1. */
+            mda_share_short_container(c, c->short_stateful_block,
+                1 + (int)((MD_BLOCK_H_DETAIL *)detail)->level);
             return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
         case MD_BLOCK_CODE:
         case MD_BLOCK_HTML:
@@ -948,6 +964,7 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
     c.share_text = len >= 1024;
     if (c.share_text) {
         memset(c.short_block, 0, sizeof(c.short_block));
+        memset(c.short_stateful_block, 0, sizeof(c.short_stateful_block));
     }
     c.wikilinks_enabled = (parser_flags & MD_FLAG_WIKILINKS) != 0;
 

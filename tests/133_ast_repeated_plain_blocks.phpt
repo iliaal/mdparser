@@ -45,8 +45,13 @@ foreach ($t as $i => $actual) {
         throw new RuntimeException("wrong item $i: " . json_encode($actual));
     }
 }
-if (refs($t[1]) > 10 || refs($t[2]) > 10 || refs($t[5]) > 10 || refs($t[7]) > 10) {
-    throw new RuntimeException('Task or complex node was shared');
+if (refs($t[1]) < 30 || refs($t[2]) < 30 || refs($t[5]) > 10 || refs($t[7]) > 10) {
+    throw new RuntimeException('Task states did not share or a complex node was shared');
+}
+$t[1]['checked'] = false;
+$t[2]['children'][0]['literal'] = 'CHANGED';
+if ($t[9] !== $expect[1] || $t[10] !== $expect[2]) {
+    throw new RuntimeException('Task copy-on-write failed');
 }
 echo "tasks and complex children preserved\n";
 
