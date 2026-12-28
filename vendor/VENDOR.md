@@ -103,6 +103,11 @@ on refresh and run `tests/085_table_column_count.phpt` at the
 
 ### Behavior
 
+The new-container branch of `md_analyze_line` consumes only one optional
+space after a block quote marker. Additional indentation belongs to the
+content, including nested lists and opening code fences. Re-apply this
+patch until a refreshed md4c passes `tests/135_quote_list_indentation.phpt`.
+
 The NUL patch is in `md_text_with_null_replacement`. Stock md4c emits the
 `MD_TEXT_NULLCHAR` callback but advances only the local offset, leaving the
 input pointer and remaining size on the same NUL. The following callback then

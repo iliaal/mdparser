@@ -7277,6 +7277,13 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
                 /* Some of the following whitespace actually still belongs to the mark. */
                 if(off >= ctx->size || ISNEWLINE(off)) {
                     container.contents_indent++;
+                } else if(container.ch == _T('>')) {
+                    /* mdparser local patch: only one optional space belongs
+                     * to the quote; keep the rest for nested list indentation. */
+                    if(line->indent > 0) {
+                        container.contents_indent++;
+                        line->indent--;
+                    }
                 } else if(line->indent <= ctx->code_indent_offset) {
                     container.contents_indent += line->indent;
                     line->indent = 0;
