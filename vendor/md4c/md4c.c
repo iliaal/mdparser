@@ -2580,13 +2580,14 @@ md_is_link_title(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines, OFF beg,
 /* Returns 0 if it is not a reference definition.
  *
  * Returns N > 0 if it is a reference definition. N then corresponds to the
- * number of lines forming it). In this case the definition is stored for
- * resolving any links referring to it.
+ * number of lines forming it). Unless check_only is set, the definition is
+ * stored for resolving any links referring to it (mdparser local patch).
  *
  * Returns -1 in case of an error (out of memory).
  */
 static int
-md_is_link_reference_definition(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines)
+md_is_link_reference_definition(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines,
+                                bool check_only, bool* p_has_title)
 {
     OFF label_contents_beg;
     OFF label_contents_end;
@@ -2598,6 +2599,7 @@ md_is_link_reference_definition(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lin
     OFF title_contents_end;
     MD_SIZE title_contents_line_index;
     int title_is_multiline = false;
+    bool has_title = false;
     OFF off;
     MD_SIZE line_index = 0;
     MD_SIZE tmp_line_index;
@@ -2638,11 +2640,13 @@ md_is_link_reference_definition(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lin
                 &title_contents_beg, &title_contents_end)
         &&  off >= lines[line_index + tmp_line_index].end)
     {
+        has_title = true;
         title_is_multiline = (tmp_line_index != title_contents_line_index);
         title_contents_line_index += line_index;
         line_index += tmp_line_index;
     } else {
         /* Not a title. */
+        has_title = false;
         title_is_multiline = false;
         title_contents_beg = off;
         title_contents_end = off;
@@ -2652,6 +2656,12 @@ md_is_link_reference_definition(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lin
     /* Nothing more can follow on the last line. */
     if(off < lines[line_index].end)
         return false;
+
+    /* mdparser local patch: probe without publishing a definition. */
+    if(p_has_title != NULL)
+        *p_has_title = has_title;
+    if(check_only)
+        return line_index + 1;
 
     if(label_is_multiline) {
         CHAR* label;
@@ -5629,6 +5639,7 @@ abort:
 #define MD_BLOCK_LOOSE_LIST         0x04
 #define MD_BLOCK_SETEXT_HEADER      0x08
 #define MD_BLOCK_NO_TABLE           0x10    /* mdparser local patch (see vendor/VENDOR.md) */
+#define MD_BLOCK_NOT_SINGLE_DEFS    0x20    /* mdparser local patch (see vendor/VENDOR.md) */
 
 struct MD_BLOCK_tag {
     MD_BLOCKTYPE type  :  8;
@@ -6140,7 +6151,7 @@ md_consume_link_reference_definitions(MD_CTX* ctx)
         }
 
         if(n_consumed == 0) {
-            n_consumed = md_is_link_reference_definition(ctx, lines + n, n_lines - n);
+            n_consumed = md_is_link_reference_definition(ctx, lines + n, n_lines - n, false, NULL);
             if(n_consumed < 0)
                 return -1;
         }
@@ -7000,6 +7011,35 @@ md_line_indentation(MD_CTX* ctx, unsigned total_indent, OFF beg, OFF* p_end)
 
 static const MD_LINE_ANALYSIS md_dummy_blank_line = { MD_LINE_BLANK, 0, 0, 0, 0, 0 };
 
+/* mdparser local patch (see vendor/VENDOR.md): only discard a paragraph made
+ * entirely of complete single-line link definitions. Cache a failed probe so
+ * repeated block candidates cannot rescan a long definition prefix. */
+static int
+md_end_single_line_definitions(MD_CTX* ctx, bool require_title_on_last)
+{
+    MD_BLOCK* block = ctx->current_block;
+    const MD_LINE* lines = (const MD_LINE*) (block + 1);
+    bool last_has_title = false;
+    MD_SIZE i;
+
+    if(block->flags & MD_BLOCK_NOT_SINGLE_DEFS)
+        return 0;
+
+    for(i = 0; i < block->n_lines; i++) {
+        if(((ctx->parser.flags & MD_FLAG_FOOTNOTES)  &&
+            lines[i].beg + 1 < lines[i].end  &&
+            CH(lines[i].beg) == _T('[')  &&  CH(lines[i].beg+1) == _T('^'))  ||
+           md_is_link_reference_definition(ctx, lines + i, 1, true, &last_has_title) != 1)
+        {
+            block->flags |= MD_BLOCK_NOT_SINGLE_DEFS;
+            return 0;
+        }
+    }
+    if(require_title_on_last  &&  !last_has_title)
+        return 0;
+    return md_consume_link_reference_definitions(ctx);
+}
+
 /* Analyze type of the line and find some its properties. This serves as a
  * main input for determining type and boundaries of a block. */
 static int
@@ -7051,6 +7091,42 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
         }
 
         n_parents++;
+    }
+
+    /* mdparser local patch: definitions do not prevent these block starts.
+     * Leave ordinary text and table candidates together: stripping definitions
+     * there would change table-header eligibility and lazy continuations. */
+    if(pivot_line->type == MD_LINE_TEXT  &&  ctx->current_block != NULL  &&
+       ctx->current_block->type == MD_BLOCK_P  &&  ctx->current_block->n_lines > 0  &&
+       !(ctx->current_block->flags & MD_BLOCK_NOT_SINGLE_DEFS)  &&
+       off < ctx->size  &&  !ISNEWLINE(off))
+    {
+        const MD_LINE* first_line = (const MD_LINE*) (ctx->current_block + 1);
+        if(first_line->beg < first_line->end  &&  CH(first_line->beg) == _T('[')) {
+            bool same_container = (n_parents == ctx->n_containers);
+            bool maybe_title = (same_container  &&  ISANYOF3(off, _T('"'), _T('\''), _T('(')));
+            OFF mark_end;
+            MD_CONTAINER probe = { 0 };
+            bool starts_block = (line->indent >= ctx->code_indent_offset);
+            if(!starts_block  &&  same_container  &&
+               md_is_container_mark(ctx, line->indent, off, &mark_end, &probe))
+            {
+                starts_block = (probe.ch != _T('>')  &&
+                    (md_is_blank_to_eol(ctx, mark_end)  ||
+                     (ISANYOF2_(probe.ch, _T('.'), _T(')'))  &&  probe.start != 1)));
+            }
+            if(!starts_block  &&  CH(off) == _T('<')  &&
+               !(ctx->parser.flags & MD_FLAG_NOHTMLBLOCKS))
+            {
+                starts_block = (md_is_html_block_start_condition(ctx, off) == 7);
+            }
+
+            if(starts_block) {
+                MD_CHECK(md_end_single_line_definitions(ctx, maybe_title));
+                if(ctx->current_block == NULL)
+                    pivot_line = &md_dummy_blank_line;
+            }
+        }
     }
 
     if(off >= ctx->size  ||  ISNEWLINE(off)) {

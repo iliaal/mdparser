@@ -108,6 +108,18 @@ space after a block quote marker. Additional indentation belongs to the
 content, including nested lists and opening code fences. Re-apply this
 patch until a refreshed md4c passes `tests/135_quote_list_indentation.phpt`.
 
+Before recognizing indented code, a non-1 or empty list item, or type-7 HTML,
+`md_analyze_line` checks whether the current paragraph consists entirely of
+complete single-line link definitions. A syntax-only probe checks each line
+without publishing it and reports whether the last definition already has a
+title; a failed probe is cached to bound repeated checks. Such definitions no
+longer prevent these block starts, including indented code starting with `"`,
+`'`, or `(` after a titled definition and indented code or type-7 HTML exiting
+a block quote or list. Potential titles on an untitled definition in the same
+container, multiline definitions, lazy text continuations, footnotes, and table
+candidates retain block finalization. Re-apply this patch until a refreshed
+md4c passes `tests/134_reference_definition_block_boundary.phpt`.
+
 The NUL patch is in `md_text_with_null_replacement`. Stock md4c emits the
 `MD_TEXT_NULLCHAR` callback but advances only the local offset, leaving the
 input pointer and remaining size on the same NUL. The following callback then
