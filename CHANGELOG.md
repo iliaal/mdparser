@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Only one optional space after a block quote marker (`>`) belongs to the quote prefix; additional spaces or tabs are preserved for nested lists, opening code fences, and raw HTML blocks (`>   -\n>       code` renders paragraph text inside the list item rather than an indented code block, and an indented fenced code block inside a quote no longer gains extra leading spaces).
+- Complete single-line link reference definitions no longer keep a paragraph open before an indented code block, a non-1 or empty list item, or a type-7 raw HTML block (`[x]: /url\n2. item` renders an ordered list starting at 2 instead of a paragraph, including indented code starting with quotes or `(` after a titled definition and indented code or type-7 HTML leaving a quote or list).
 - `toXml()` preserves carriage returns decoded from Markdown character references in text as XML character references, so XML readers do not normalize them to line feeds.
 - `toHtml()` and `toInlineHtml()` preserve brackets around IPv6 hosts in link and image URLs. Brackets in paths, queries, and fragments remain percent-encoded.
 - A line that starts with an HTML tag, comment or other raw HTML block opener and is indented four or more columns no longer ends the paragraph above it. Markdown after it, such as `*emphasis*`, is parsed again. With `noIndentedCodeBlocks` enabled, such a line still ends the paragraph.
