@@ -18,9 +18,9 @@ Native C CommonMark + GitHub Flavored Markdown parser for PHP. ~10-20× faster t
 pie install iliaal/mdparser
 ```
 
-The 0.9.1 Unix NTS prebuilts require PHP 8.4.27+, 8.5.12+, or 8.6.0+ within
+The 0.10.0 Unix NTS prebuilts require PHP 8.4.27+, 8.5.12+, or 8.6.0+ within
 the matching PHP minor. On a matching NTS target, PIE 1.5.5 still selects the
-0.9.1 archive on PHP 8.4.1–8.4.26 or 8.5.0–8.5.11, but the extension refuses
+0.10.0 archive on PHP 8.4.1–8.4.26 or 8.5.0–8.5.11, but the extension refuses
 to start with a warning. Upgrade PHP or [build from source](#from-source) on
 those older patches. See the [installation guide](docs/installation.md#pie)
 for details.

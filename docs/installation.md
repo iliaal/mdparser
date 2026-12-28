@@ -28,9 +28,9 @@ thread-safety mode, operating system, architecture and libc; check that
 release's assets rather than assuming every supported source-build target
 has a binary.
 
-The 0.9.1 Unix NTS archives require PHP 8.4.27+, 8.5.12+, or 8.6.0+ within
+The 0.10.0 Unix NTS archives require PHP 8.4.27+, 8.5.12+, or 8.6.0+ within
 the matching PHP minor. Its PHP 8.6 Unix archives are Linux-only. For a
-matching NTS target, PIE 1.5.5 selects the 0.9.1 archive on PHP
+matching NTS target, PIE 1.5.5 selects the 0.10.0 archive on PHP
 8.4.1–8.4.26 or 8.5.0–8.5.11 because it matches PHP
 major and minor, not the patch. The selected extension then refuses to start
 with a warning. Upgrade PHP or [build from source](#from-source) on those

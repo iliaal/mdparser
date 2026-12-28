@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
 ### Fixed
 
 - Only one optional space after a block quote marker (`>`) belongs to the quote prefix; additional spaces or tabs are preserved for nested lists, opening code fences, and raw HTML blocks (`>   -\n>       code` renders paragraph text inside the list item rather than an indented code block, and an indented fenced code block inside a quote no longer gains extra leading spaces).
@@ -718,7 +720,8 @@ First release. Native C CommonMark + GFM parser for PHP 8.3+.
 - No custom userland render hooks. Use `toAst()` if you need to walk
   the tree and emit custom output.
 
-[Unreleased]: https://github.com/iliaal/mdparser/compare/0.9.1...HEAD
+[Unreleased]: https://github.com/iliaal/mdparser/compare/0.10.0...HEAD
+[0.10.0]: https://github.com/iliaal/mdparser/releases/tag/0.10.0
 [0.9.1]: https://github.com/iliaal/mdparser/releases/tag/0.9.1
 [0.9.0]: https://github.com/iliaal/mdparser/releases/tag/0.9.0
 [0.8.2]: https://github.com/iliaal/mdparser/releases/tag/0.8.2
