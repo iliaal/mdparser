@@ -37,6 +37,7 @@
 #define MDA_ERR_MEMORY 3
 #define MDA_ERR_CELLS  4
 #define MDA_SHARED_CODE_MAX 64
+#define MDA_SHARED_HTML_MAX 64
 #define MDA_MAX_TABLE_CELLS 65536
 #define MDA_SHARED_TEXT_MAX 24
 #define MDA_SHARED_ATTR_MIN 32
@@ -88,11 +89,11 @@ typedef struct {
     bool share_text;
     unsigned single_text_count;
     uint64_t single_text_mask[2];
-    /* Borrowed from completed inline code nodes in this result. */
+    /* Borrowed from completed inline code and HTML nodes in this result. */
     struct {
         zend_string *literal;
         zend_array *node;
-    } short_code[16];
+    } short_code[16], short_html[16];
     /* Borrowed from text nodes already appended to this result. */
     struct {
         zend_string *literal;
@@ -595,6 +596,37 @@ static void mda_finish_code(mda_ctx *c)
     c->short_code[slot].node = Z_ARRVAL_P(node);
 }
 
+/* Inline raw HTML has only type and literal. Reuse a completed node for
+ * a bounded, unchanged byte slice; NUL replacement stays on the original
+ * path, and code and block HTML nodes are handled separately. */
+static void mda_inline_html(mda_ctx *c, zval *out, const char *text, size_t size)
+{
+    bool has_nul = UNEXPECTED(memchr(text, '\0', size) != NULL);
+    if (c->share_text && size <= MDA_SHARED_HTML_MAX && !has_nul) {
+        size_t slot = zend_inline_hash_func(text, size) & 15;
+        zend_string *cached = c->short_html[slot].literal;
+        if (cached && ZSTR_LEN(cached) == size && memcmp(ZSTR_VAL(cached), text, size) == 0) {
+            zend_array *node = c->short_html[slot].node;
+            GC_ADDREF(node);
+            ZVAL_ARR(out, node);
+            return;
+        }
+        mda_new_node(out, MDA_T_html_inline);
+        mda_kstrl(out, mda_key_literal, text, size);
+        c->short_html[slot].literal = Z_STR_P(zend_hash_find(Z_ARRVAL_P(out), mda_key_literal));
+        c->short_html[slot].node = Z_ARRVAL_P(out);
+        return;
+    }
+    mda_new_node(out, MDA_T_html_inline);
+    if (has_nul) {
+        smart_str clean = {0};
+        mdparser_md4c_append_nul_replaced(&clean, text, size);
+        mda_kstr(out, mda_key_literal, smart_str_extract(&clean));
+    } else {
+        mda_kstrl(out, mda_key_literal, text, size);
+    }
+}
+
 /* ---- callbacks ------------------------------------------------------- */
 
 static zend_string *mda_align_str(MD_ALIGN a)
@@ -887,15 +919,7 @@ static int mda_text(MD_TEXTTYPE type, const char *text, MD_SIZE size, void *user
             break;
         case MD_TEXT_HTML:
             mda_flush_textrun(c);
-            mda_new_node(&n, MDA_T_html_inline);
-            /* md4c leaves NUL bytes inside inline raw HTML spans as-is. */
-            if (UNEXPECTED(memchr(text, '\0', size) != NULL)) {
-                smart_str clean = {0};
-                mdparser_md4c_append_nul_replaced(&clean, text, size);
-                mda_kstr(&n, mda_key_literal, smart_str_extract(&clean));
-            } else {
-                mda_kstrl(&n, mda_key_literal, text, size);
-            }
+            mda_inline_html(c, &n, text, size);
             break;
         case MD_TEXT_ENTITY: {
             /* Decoded bytes contain no NUL (append_cp maps 0 to U+FFFD),
