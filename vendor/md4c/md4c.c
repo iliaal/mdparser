@@ -322,7 +322,7 @@ struct MD_CTX_tag {
     /* Contextual info for line analysis. */
     SZ code_fence_length;   /* For checking closing fence length. */
     int html_block_type;    /* For checking closing raw HTML condition. */
-    int last_line_has_list_loosening_effect;
+    int last_line_has_list_loosening_effect;    /* See md_list_loosening_effect(). */
     int consecutive_blank_lines;
     int last_n_implicit_parents_beg;
     int last_n_implicit_parents_end;
@@ -5690,6 +5690,9 @@ struct MD_CONTAINER_tag {
     int li_block_byte_end;     /* Byte after the current MD_BLOCK_LI opener. */
     unsigned li_has_content    : 1;
     OFF task_mark_off;
+    /* mdparser local patch (see vendor/VENDOR.md): block quotes among this
+     * container and its parents. */
+    int n_quotes;
 };
 
 
@@ -6849,8 +6852,21 @@ md_push_container(MD_CTX* ctx, const MD_CONTAINER* container)
         ctx->containers = new_containers;
     }
 
-    memcpy(&ctx->containers[ctx->n_containers++], container, sizeof(MD_CONTAINER));
+    memcpy(&ctx->containers[ctx->n_containers], container, sizeof(MD_CONTAINER));
+    ctx->containers[ctx->n_containers].n_quotes = (container->ch == _T('>')) +
+            (ctx->n_containers > 0 ? ctx->containers[ctx->n_containers-1].n_quotes : 0);
+    ctx->n_containers++;
     return 0;
+}
+
+/* mdparser local patch (see vendor/VENDOR.md): what a blank line in the first
+ * n_parents containers does to the lists it is in. Zero is nothing. Otherwise it
+ * is one more than the number of block quotes around the line, since only lists
+ * inside the innermost of them become loose. */
+static int
+md_list_loosening_effect(const MD_CTX* ctx, int n_parents)
+{
+    return (n_parents > 0 ? 1 + ctx->containers[n_parents-1].n_quotes : 0);
 }
 
 static int
@@ -7261,6 +7277,9 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
                     if(html_block_type == 6 || html_block_type == 7) {
                         line->type = MD_LINE_BLANK;
                         line->indent = 0;
+                        /* mdparser local patch (see vendor/VENDOR.md) */
+                        ctx->last_line_has_list_loosening_effect =
+                                md_list_loosening_effect(ctx, n_parents);
                         break;
                     }
                 }
@@ -7279,13 +7298,14 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
                     line->indent -= ctx->code_indent_offset;
                 else
                     line->indent = 0;
-                ctx->last_line_has_list_loosening_effect = false;
+                /* mdparser local patch (see vendor/VENDOR.md) */
+                ctx->last_line_has_list_loosening_effect =
+                        md_list_loosening_effect(ctx, n_parents);
             } else {
                 line->type = MD_LINE_BLANK;
                 ctx->consecutive_blank_lines++;
-                ctx->last_line_has_list_loosening_effect = (n_parents > 0  &&
-                        n_brothers + n_children == 0  &&
-                        ctx->containers[n_parents-1].ch != _T('>'));
+                ctx->last_line_has_list_loosening_effect = (n_brothers + n_children == 0)
+                        ? md_list_loosening_effect(ctx, n_parents) : 0;
             }
             break;
         } else {
@@ -7631,10 +7651,17 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
 
     *p_end = off;
 
-    /* If we belong to a list after seeing a blank line, the list is loose. */
-    if(prev_line_has_list_loosening_effect  &&  line->type != MD_LINE_BLANK  &&  n_parents + n_brothers > 0) {
+    /* If we belong to a list after seeing a blank line, the list is loose.
+     * mdparser local patch (see vendor/VENDOR.md): an empty new item or block
+     * quote counts too, but more of the same indented code block does not, and
+     * a blank line in a block quote does not reach a list outside it. */
+    if(prev_line_has_list_loosening_effect  &&  n_parents + n_brothers > 0  &&
+       (line->type != MD_LINE_BLANK  ||  n_brothers + n_children > 0)  &&
+       !(line->type == MD_LINE_INDENTEDCODE  &&  pivot_line->type == MD_LINE_INDENTEDCODE  &&
+         n_parents == ctx->n_containers))
+    {
         MD_CONTAINER* c = &ctx->containers[n_parents + n_brothers - 1];
-        if(c->ch != _T('>')) {
+        if(c->ch != _T('>')  &&  prev_line_has_list_loosening_effect == 1 + c->n_quotes) {
             MD_BLOCK* block = (MD_BLOCK*) (((char*)ctx->block_bytes) + c->block_byte_off);
             block->flags |= MD_BLOCK_LOOSE_LIST;
         }

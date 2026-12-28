@@ -159,6 +159,18 @@ fence outside the container still closes the block, as in stock md4c; cmark
 opens a new block there. Both spots are still unfixed upstream as of `f9e5eb23`.
 Drop the patches when a refreshed md4c passes `tests/129_fence_boundaries.phpt`.
 
+The loose-list patches cover four spots in `md_analyze_line`. A blank line
+followed by an empty list item or an empty block quote in the list now makes
+that list loose; stock md4c treats the empty line after the mark as one more
+blank line. A blank line after an indented code block, or one that ends a raw
+HTML block (types 6 and 7), now counts as a blank line for the list; stock md4c
+ignores both. Blank lines between two chunks of one indented code block still
+do not count. A blank line in a list inside a block quote no longer loosens a
+list around that quote: `md_push_container` counts the quotes, and
+`md_list_loosening_effect` passes the count to the next line. These spots are
+still unfixed upstream as of `f9e5eb23`. Drop the patches when a refreshed md4c
+passes `tests/134_loose_list_blank_lines.phpt`.
+
 The table-boundary patches follow cmark-gfm. In `md_analyze_line`, the table
 continuation check moved below the ATX heading, code fence and raw HTML checks,
 so those blocks end a table. `md_is_last_line_table_header` lets the last line
