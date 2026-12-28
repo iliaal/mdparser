@@ -95,7 +95,7 @@ static const mdparser_options_field mdparser_options_fields[] = {
     F("hardbreaks",                 MD_FLAG_HARD_SOFT_BREAKS, 0, false),
     F("nobreaks",                   0, MDPARSER_RF_NOBREAKS, false),
     F("smart",                      0, MDPARSER_RF_SMART, false),
-    F("unsafe",                     0, MDPARSER_RF_UNSAFE, false),
+    F("unsafe",                     MD_FLAG_RAWANCHORS, MDPARSER_RF_UNSAFE, false),
     F("validateUtf8",               0, MDPARSER_RF_VALIDATE_UTF8, true),
     F("githubPreLang",              0, 0, true),
     F("liberalHtmlTag",             0, 0, false),
