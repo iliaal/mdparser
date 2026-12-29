@@ -51,8 +51,27 @@ $cases = [
     'two HTTP URLs' => ['http://é-http://y.io', 'http://é-' . a('http://y.io')],
     'scheme as a host' => ['https://https://y.io', a('https://https') . '://y.io'],
     'scheme glued to a host' => ['https://x.iohttps://y.io', a('https://x.iohttps') . '://y.io'],
+    'two URLs around a full stop and Chinese' => ['前往https://x.io.然后访问https://y.io', '前往' . a('https://x.io') . '.然后访问' . a('https://y.io')],
     'cut scheme mark' => ['https://é-http:/', a('https://é-http') . ':/'],
+    'one slash after a scheme' => ['https://é-http:/x', a('https://é-http') . ':/x'],
+    'nothing after a scheme mark' => ['https://é-http://', 'https://é-http://'],
     'Unicode space' => ["https://é\u{3000}b", a('https://é') . "\u{3000}b"],
+
+    /* An ASCII host with a dot in it ends before a full stop or '_' and
+     * non-ASCII text. A first label "www" doesn't count. */
+    'letter after a full stop' => ['https://x.io.é', a('https://x.io') . '.é'],
+    'letter after an underscore' => ['https://x.io_é', a('https://x.io') . '_é'],
+    'one label and an underscore' => ['https://a_é.de', a('https://a') . '_é.de'],
+    'WWW before a full stop' => ['www.x.io.é', a('www.x.io', 'http://') . '.é'],
+    'WWW, one label' => ['www.x.é', a('www.x.é', 'http://')],
+    'www before a full stop' => ['https://www.x.io.é', a('https://www.x.io') . '.é'],
+    'www, one label' => ['https://www.x.é', a('https://www.x.é')],
+    'WWW in capitals, one label' => ['https://WWW.x.é', a('https://WWW.x.é')],
+    'label starting with www' => ['https://wwwx.io.é', a('https://wwwx.io') . '.é'],
+    'one ASCII label' => ['https://x.é', a('https://x.é')],
+    'two ASCII labels' => ['https://a.b.é.de', a('https://a.b') . '.é.de'],
+    'letter ending the third label' => ['https://a.b.cé.de', a('https://a.b.cé.de')],
+    'dots after a non-ASCII label' => ['https://é.a.b.é_é', a('https://é.a.b.é_é')],
 
     /* Symbols and other punctuation stay out of a host. */
     'emoji' => ['https://x.io🎉', 'https://x.io🎉'],
@@ -67,6 +86,7 @@ $cases = [
     'WWW punycode' => ['www.xn--mnchen-3ya.de', a('www.xn--mnchen-3ya.de', 'http://')],
     'email host' => ['ab@xn--mnchen-3ya.de', a('ab@xn--mnchen-3ya.de', 'mailto:')],
     'email user' => ['a--b@x.io a---b@x.io', 'a--b@x.io a---b@x.io'],
+    'email user starts with hyphens' => ['--a@x.io', '--a@x.io'],
     'email user starts with a hyphen' => ['x -ab@x.io', 'x ' . a('-ab@x.io', 'mailto:')],
     'ends in a hyphen' => ['https://x.io-', 'https://x.io-'],
     'ends in hyphens' => ['https://x.io--- b', 'https://x.io--- b'],
@@ -83,9 +103,18 @@ $ends = [0xAB, 0xBB, 0x60C, 0x61B, 0x61F, ...range(0x2010, 0x2015), ...range(0x2
 $others = [0xAC, 0xB7, 0x60D, 0x61E, 0x2016, 0x2017, 0x2020, 0x2025, 0x2027, 0x2038, 0x203B, 0x3003,
     0x3012, 0xFF02, 0xFF07, 0xFF0A, 0xFF0B, 0xFF0D, 0xFF1C, 0xFF20, 0xFFFD];
 
+/* No letters or digits, so never in a host: both ends of each range. */
+$never = [0x80, 0x9F, 0xAD, 0xB2, 0xB3, 0xB9, 0xBC, 0xBE, 0x61C, 0x200B, 0x200E, 0x200F, 0x2028, 0x202E,
+    0x2060, 0x209F, 0x2150, 0x215F, 0x2460, 0x24FF, 0x2776, 0x2793, 0xE000, 0xF8FF, 0xFEFF, 0xFFF9, 0xFFFB];
+/* Characters next to those above that can be in one. */
+$letters = [0xAA, 0xBA, 0x200C, 0x200D, 0x2160, 0x245F, 0x3007, 0xD7FF, 0xF900, 0xFEFE, 0xFFF8];
+
 function utf8(int $cp): string
 {
-    return html_entity_decode("&#$cp;", ENT_QUOTES, 'UTF-8');
+    if ($cp < 0x800) {
+        return chr(0xC0 | $cp >> 6) . chr(0x80 | $cp & 0x3F);
+    }
+    return chr(0xE0 | $cp >> 12) . chr(0x80 | $cp >> 6 & 0x3F) . chr(0x80 | $cp & 0x3F);
 }
 
 foreach ($ends as $cp) {
@@ -94,9 +123,18 @@ foreach ($ends as $cp) {
     $cases[sprintf('port before U+%04X', $cp)] = ["http://é:80$c", a('http://é:80') . $c];
     $cases[sprintf('WWW before U+%04X', $cp)] = ["www.x.io$c", a('www.x.io', 'http://') . $c];
 }
-foreach ($others as $cp) {
+foreach ([...$others, ...$never] as $cp) {
     $c = utf8($cp);
     $cases[sprintf('no link before U+%04X', $cp)] = ["https://x.io{$c}b", "https://x.io{$c}b"];
+    $cases[sprintf('full stop before U+%04X', $cp)] = ["https://x.io.{$c}b", a('https://x.io') . ".{$c}b"];
+}
+foreach ($letters as $cp) {
+    $c = utf8($cp);
+    $cases[sprintf('U+%04X in a host', $cp)] = ["https://x{$c}y.io", a("https://x{$c}y.io")];
+}
+foreach ([...$others, ...$never, ...$letters] as $cp) {
+    $c = utf8($cp);
+    $cases[sprintf('no link with a port before U+%04X', $cp)] = ["https://x.io:80$c", "https://x.io:80$c"];
 }
 
 foreach (['ssh', 'ftps', 'sftp', 'httpx', 'httpsx'] as $scheme) {
@@ -115,6 +153,7 @@ check('XML', (string) preg_match('/destination="https:..é\.de"/', $parser->toXm
 /* Bytes that are not UTF-8 are not letters. */
 $raw = new Parser(new Options(validateUtf8: false));
 check('Latin-1 host', $raw->toHtml("https://m\xFCnchen.de"), "<p>https://m\xFCnchen.de</p>\n");
+check('surrogate', $raw->toHtml("https://x\xED\xA0\x80.io"), "<p>https://x\xED\xA0\x80.io</p>\n");
 check('cut character', $raw->toHtml("https://x.io\xE3\x80"), "<p>https://x.io\xE3\x80</p>\n");
 
 echo $failed === 0 ? "OK\n" : "$failed failed\n";

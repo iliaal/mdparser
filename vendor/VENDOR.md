@@ -200,14 +200,18 @@ an opening bracket or an opening mark. An e-mail can end before any character
 but `-`, `_` and `@`, and its host must end in a letter. In
 `md_analyze_permissive_autolink_segment`, a URL host can hold non-ASCII letters,
 digits and marks, and a URL or e-mail host can hold `--`; stock md4c stops at
-both. A URL host also ends before the punctuation in `md_is_url_end_punct`.
+both. A URL host also ends before the punctuation in `md_is_url_end_punct`, and
+an ASCII host with a dot in it (`www.` aside) before a full stop or `_` and
+non-ASCII text. ASCII letters and digits are taken first, for speed.
 Where a host runs into the scheme of another URL, the first URL or e-mail stays
 text.
 Known differences from cmark-gfm: nothing is linked right after `>`, no e-mail
 right after `@`, no e-mail with `--` in the user name, and no e-mail before the
 first `@` of a URL that md4c leaves as text. cmark-gfm takes non-ASCII
-punctuation and symbols after a host into the link; here the former can end it
-and any other leaves the URL as text.
+punctuation, symbols and the characters in `md_is_never_in_host` after a host
+into the link; here the first can end it and any other leaves the URL as text.
+It also takes non-ASCII text after `https://a.io.` and `https://a.io_` into the
+link.
 `md_analyze_link_contents` takes `allow_autolinks`, which is false for link
 text, image descriptions and wiki links; stock md4c nests a link there unless
 the URL is the whole text. With `MD_FLAG_RAWANCHORS`, which the `unsafe` option

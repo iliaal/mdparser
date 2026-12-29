@@ -234,8 +234,11 @@ have either on both sides. The host of a URL can have non-ASCII letters
 (`https://münchen.de`), so letters right after it become part of the link:
 `https://example.com见` is linked whole, as on GitHub. Unlike on GitHub, a URL
 without a path, query or fragment ends before a dash, a quotation mark, an
-ellipsis, or common CJK and Arabic punctuation (`https://example.com。`), and a
-URL with an emoji in its host stays text. Neither is linked right after a
+ellipsis, or common CJK and Arabic punctuation (`https://example.com。`). An
+ASCII host with a dot in it, not counting `www.`, also ends before a full stop
+and non-ASCII text (`https://example.com.然后`). A URL with an emoji, a footnote
+mark such as `¹` or an invisible character such as a right-to-left mark in or
+right after its host stays text. Neither is linked right after a
 `>` in text, and an email address is not linked right after an `@`. An email
 needs a dotted host that ends in a letter; `pkg@1.2.3` stays text. Bare URLs
 and emails in link text and image descriptions are not linked. With
