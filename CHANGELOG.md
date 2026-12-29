@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `autolink`, an email address is linked next to quotes, colons, commas and CJK text too, as on GitHub: `"me@a.io"`, `me@a.io: hi`, `邮箱：me@a.io`. A host that ends in a digit, as in `pkg@1.2.3`, is no longer an email link.
 - With `unsafe` and `autolink`, a bare URL, `www.` address or email between a raw `<a href="...">` and its `</a>` stays text: `<a href="/u">see https://a.io</a>` and `<a href="mailto:me@a.io">Email me@a.io</a>` render one `<a>`, not one inside the other. `toAst()` and `toXml()` no longer report a link node there with `unsafe` on.
 
+### Performance
+
+- For input of at least 1 KiB, `toAst()` reuses heading nodes with the same level and simple task-item nodes with the same checked state when each has a single borrowed plain-text run of 1–24 bytes and no materialized children. A generated 600-shipment dispatch checklist used 1,041,488 instead of 2,495,624 bytes of incremental peak PHP memory (58.3% less); a 600-section warehouse report with repeated headings used 1,750,344 instead of 3,158,808 bytes (44.6% less), on PHP 8.4.28, AMD EPYC 9V74 Linux x86-64. Unique-label controls used unchanged memory. AST values and copy-on-write semantics are unchanged.
+
 ## [0.10.0] - 2026-12-28
 
 ### Fixed
