@@ -230,7 +230,12 @@ Bare URLs like `https://example.com`, `www.example.com` and email addresses
 become `<a>` links without requiring `<angle bracket>` wrapping. As on GitHub,
 a URL with a scheme can follow punctuation or CJK text directly
 (`"https://example.com"`, `见https://example.com`), and an email address can
-have either on both sides. Unlike on GitHub, neither is linked right after a
+have either on both sides. The host of a URL can have non-ASCII letters
+(`https://münchen.de`), so letters right after it become part of the link:
+`https://example.com见` is linked whole, as on GitHub. Unlike on GitHub, a URL
+without a path, query or fragment ends before a dash, a quotation mark, an
+ellipsis, or common CJK and Arabic punctuation (`https://example.com。`), and a
+URL with an emoji in its host stays text. Neither is linked right after a
 `>` in text, and an email address is not linked right after an `@`. An email
 needs a dotted host that ends in a letter; `pkg@1.2.3` stays text. Bare URLs
 and emails in link text and image descriptions are not linked. With
