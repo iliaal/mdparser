@@ -465,17 +465,9 @@ static void mdm_escape_url(mdm_ctx *r, const char *data, size_t size)
 
 static void mdm_append_codepoint(mdm_ctx *r, unsigned cp)
 {
-    static const char repl[] = { (char)0xef, (char)0xbf, (char)0xbd };
-    unsigned char u[4];
-    size_t n;
-    if (cp <= 0x7f)        { n = 1; u[0] = cp; }
-    else if (cp <= 0x7ff)  { n = 2; u[0] = 0xc0 | ((cp >> 6) & 0x1f); u[1] = 0x80 | (cp & 0x3f); }
-    else if (cp <= 0xffff) { n = 3; u[0] = 0xe0 | ((cp >> 12) & 0xf); u[1] = 0x80 | ((cp >> 6) & 0x3f); u[2] = 0x80 | (cp & 0x3f); }
-    else                   { n = 4; u[0] = 0xf0 | ((cp >> 18) & 0x7); u[1] = 0x80 | ((cp >> 12) & 0x3f); u[2] = 0x80 | ((cp >> 6) & 0x3f); u[3] = 0x80 | (cp & 0x3f); }
-    if (0 < cp && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff))
-        out_append(r, (char *)u, n);
-    else
-        out_append(r, repl, sizeof(repl));
+    char u[4];
+    size_t n = mdparser_md4c_encode_cp(u, cp);
+    out_append(r, u, n);
 }
 
 /* Append a codepoint's UTF-8 with HTML-escaping applied: a decoded
@@ -483,17 +475,14 @@ static void mdm_append_codepoint(mdm_ctx *r, unsigned cp)
  * & < > (which would be an injection vector). */
 static void mdm_append_codepoint_escaped(mdm_ctx *r, unsigned cp)
 {
-    static const char repl[] = { (char)0xef, (char)0xbf, (char)0xbd };
-    unsigned char u[4];
-    size_t n;
-    if (cp <= 0x7f)        { n = 1; u[0] = cp; }
-    else if (cp <= 0x7ff)  { n = 2; u[0] = 0xc0 | ((cp >> 6) & 0x1f); u[1] = 0x80 | (cp & 0x3f); }
-    else if (cp <= 0xffff) { n = 3; u[0] = 0xe0 | ((cp >> 12) & 0xf); u[1] = 0x80 | ((cp >> 6) & 0x3f); u[2] = 0x80 | (cp & 0x3f); }
-    else                   { n = 4; u[0] = 0xf0 | ((cp >> 18) & 0x7); u[1] = 0x80 | ((cp >> 12) & 0x3f); u[2] = 0x80 | ((cp >> 6) & 0x3f); u[3] = 0x80 | (cp & 0x3f); }
-    if (0 < cp && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff))
-        mdm_escape_html(r, (char *)u, n);
-    else
-        out_append(r, repl, sizeof(repl));
+    char u[4];
+    size_t n = mdparser_md4c_encode_cp(u, cp);
+    if (mdparser_md4c_valid_cp(cp)) {
+        mdm_escape_html(r, u, n);
+    } else {
+        /* U+FFFD needs no escaping; retain the direct append path. */
+        out_append(r, u, n);
+    }
 }
 
 /* Render an entity reference ("&amp;", "&#x41;") as its UTF-8 codepoint(s),

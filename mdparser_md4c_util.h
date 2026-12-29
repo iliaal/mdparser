@@ -26,6 +26,41 @@
  * U+10FFFF ceiling (RFC 3629). */
 size_t mdparser_md4c_utf8_seqlen(const unsigned char *p, size_t avail);
 
+/* A decoded scalar must not be NUL, a surrogate, or above U+10FFFF. */
+static zend_always_inline bool mdparser_md4c_valid_cp(unsigned cp)
+{
+    return cp != 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff);
+}
+
+/* Encode a decoded scalar into a caller-owned buffer of at least four bytes.
+ * Invalid scalars become U+FFFD. Each renderer applies its own escaping. */
+static zend_always_inline size_t mdparser_md4c_encode_cp(char *out, unsigned cp)
+{
+    if (UNEXPECTED(!mdparser_md4c_valid_cp(cp))) {
+        cp = 0xfffd;
+    }
+    if (cp <= 0x7f) {
+        out[0] = (char)cp;
+        return 1;
+    }
+    if (cp <= 0x7ff) {
+        out[0] = (char)(0xc0 | (cp >> 6));
+        out[1] = (char)(0x80 | (cp & 0x3f));
+        return 2;
+    }
+    if (cp <= 0xffff) {
+        out[0] = (char)(0xe0 | (cp >> 12));
+        out[1] = (char)(0x80 | ((cp >> 6) & 0x3f));
+        out[2] = (char)(0x80 | (cp & 0x3f));
+        return 3;
+    }
+    out[0] = (char)(0xf0 | (cp >> 18));
+    out[1] = (char)(0x80 | ((cp >> 12) & 0x3f));
+    out[2] = (char)(0x80 | ((cp >> 6) & 0x3f));
+    out[3] = (char)(0x80 | (cp & 0x3f));
+    return 4;
+}
+
 /* Append codepoint `cp` to `out` as UTF-8, substituting U+FFFD for NUL,
  * surrogates, and out-of-range values. Shared by the raw entity decoder. */
 void mdparser_md4c_append_cp(smart_str *out, unsigned cp);

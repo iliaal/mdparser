@@ -36,34 +36,9 @@ static unsigned mdu_hex_val(char ch)
  * out-of-range values. */
 void mdparser_md4c_append_cp(smart_str *out, unsigned cp)
 {
-    unsigned char u[4];
-    size_t size;
-
-    if (cp == 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
-        smart_str_appendl(out, "\xef\xbf\xbd", 3);
-        return;
-    }
-
-    if (cp <= 0x7f) {
-        size = 1;
-        u[0] = (unsigned char)cp;
-    } else if (cp <= 0x7ff) {
-        size = 2;
-        u[0] = 0xc0 | (cp >> 6);
-        u[1] = 0x80 | (cp & 0x3f);
-    } else if (cp <= 0xffff) {
-        size = 3;
-        u[0] = 0xe0 | (cp >> 12);
-        u[1] = 0x80 | ((cp >> 6) & 0x3f);
-        u[2] = 0x80 | (cp & 0x3f);
-    } else {
-        size = 4;
-        u[0] = 0xf0 | (cp >> 18);
-        u[1] = 0x80 | ((cp >> 12) & 0x3f);
-        u[2] = 0x80 | ((cp >> 6) & 0x3f);
-        u[3] = 0x80 | (cp & 0x3f);
-    }
-    smart_str_appendl(out, (char *)u, size);
+    char u[4];
+    size_t size = mdparser_md4c_encode_cp(u, cp);
+    smart_str_appendl(out, u, size);
 }
 
 void mdparser_md4c_append_nul_replaced(smart_str *out, const char *text, size_t size)
