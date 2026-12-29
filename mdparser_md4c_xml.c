@@ -389,34 +389,6 @@ static void mdx_escape_attr(smart_str *b, const char *s, size_t n)
     mdx_escape_impl(b, s, n, true);
 }
 
-static size_t mdx_encode_cp(char *out, unsigned cp)
-{
-    if (cp == 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
-        out[0] = (char)0xef; out[1] = (char)0xbf; out[2] = (char)0xbd;
-        return 3;
-    }
-    if (cp <= 0x7f) {
-        out[0] = (char)cp;
-        return 1;
-    }
-    if (cp <= 0x7ff) {
-        out[0] = (char)(0xc0 | (cp >> 6));
-        out[1] = (char)(0x80 | (cp & 0x3f));
-        return 2;
-    }
-    if (cp <= 0xffff) {
-        out[0] = (char)(0xe0 | (cp >> 12));
-        out[1] = (char)(0x80 | ((cp >> 6) & 0x3f));
-        out[2] = (char)(0x80 | (cp & 0x3f));
-        return 3;
-    }
-    out[0] = (char)(0xf0 | (cp >> 18));
-    out[1] = (char)(0x80 | ((cp >> 12) & 0x3f));
-    out[2] = (char)(0x80 | ((cp >> 6) & 0x3f));
-    out[3] = (char)(0x80 | (cp & 0x3f));
-    return 4;
-}
-
 /* Decode an entity reference into an 8-byte stack buffer (at most 2 UTF-8
  * codepoints), then XML-escape directly into the output. */
 static void mdx_emit_entity(mdx_ctx *c, const char *text, MD_SIZE size)
@@ -438,7 +410,7 @@ static void mdx_emit_entity(mdx_ctx *c, const char *text, MD_SIZE size)
     char buf[8];
     size_t len = 0;
     for (int k = 0; k < n; k++) {
-        len += mdx_encode_cp(buf + len, cps[k]);
+        len += mdparser_md4c_encode_cp(buf + len, cps[k]);
     }
     mdx_escape_text(&c->out, buf, len);
 }
