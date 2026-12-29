@@ -168,9 +168,10 @@ mdparser doesn't:
   preserved byte-for-byte, and link/image URLs and titles are
   entity-decoded but otherwise unsanitized (a `javascript:` URL stays a
   live `javascript:` string; `toXml` only XML-escapes it for
-  well-formedness). The rendering-side defenses
-  (`unsafe`, `tagfilter`, scheme stripping) apply only to `toHtml` /
-  `toInlineHtml`. Apply your own URL-scheme allowlist and HTML
+  well-formedness). Raw HTML filtering and scheme stripping apply only to
+  `toHtml` and `toInlineHtml`. With autolinking enabled, `unsafe: true`
+  also suppresses bare links inside paired raw `<a href="...">` tags
+  in `toAst` and `toXml`. Apply your own URL-scheme allowlist and HTML
   sanitization before emitting HTML built from the AST or XML. See
   `docs/ast.md`.
 - Detect malicious Unicode homographs, invisible characters, or

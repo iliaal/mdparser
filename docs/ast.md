@@ -17,10 +17,10 @@ coalesce into one `text` node.
 > Security: the AST is unsanitized. `html_block` / `html_inline`
 > `literal` fields are preserved byte-for-byte. Link and image `url` and
 > `title` fields are entity-decoded (so `&amp;` becomes `&`) but not
-> scheme-filtered. `Options::unsafe`, `Options::tagfilter`, and the
-> URL-scheme defenses apply only to the HTML paths (`toHtml` /
-> `toInlineHtml`), not to `toAst` or `toXml`. If you build HTML from
-> the AST, you own the sanitization: apply a URL scheme
+> scheme-filtered. With autolinking enabled, `Options::unsafe` suppresses
+> bare links inside paired raw `<a href="...">` tags in the AST and XML too.
+> Raw HTML filtering and URL scheme checks apply only to `toHtml` and
+> `toInlineHtml`. If you build HTML from the AST, apply a URL scheme
 > allowlist (`http`, `https`, `mailto`, `tel`, …) before emitting
 > `href`, and run HTML through a sanitizer before emitting raw
 > `html_block` / `html_inline` literal text.

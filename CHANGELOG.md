@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A bare URL, `www.` address or email in link text or an image description stays text: `[see https://a.io now](/u)` renders one `<a>`, not one inside the other. `toAst()` and `toXml()` no longer report a link node there.
 - With `autolink`, a bare `http://`, `https://` or `ftp://` URL is linked right after punctuation, a digit or a non-ASCII character too, as on GitHub: `"https://a.io"`, `ref:https://a.io`, `见https://a.io`. After an ASCII letter or a `>` in text it stays text.
 - With `autolink`, an email address is linked next to quotes, colons, commas and CJK text too, as on GitHub: `"me@a.io"`, `me@a.io: hi`, `邮箱：me@a.io`. A host that ends in a digit, as in `pkg@1.2.3`, is no longer an email link.
+- With `autolink`, an email address immediately after `@` stays text. For example, `a@ab@x.io` no longer links `ab@x.io`.
 - With `unsafe` and `autolink`, a bare URL, `www.` address or email between a raw `<a href="...">` and its `</a>` stays text: `<a href="/u">see https://a.io</a>` and `<a href="mailto:me@a.io">Email me@a.io</a>` render one `<a>`, not one inside the other. `toAst()` and `toXml()` no longer report a link node there with `unsafe` on.
 
 ### Performance

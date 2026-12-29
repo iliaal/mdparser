@@ -78,6 +78,8 @@ foreach ($cases as $name => [$source, $html]) {
 /* A tag that spans lines of a block quote, and table cells. */
 check('block quote', $unsafe->toHtml("> x <a class=\"x\"\n> href=\"/u\">see https://x.io/a</a>\n"),
     "<blockquote>\n<p>x <a class=\"x\"\nhref=\"/u\">see https://x.io/a</a></p>\n</blockquote>\n");
+check('quoted value on continuation line', $unsafe->toHtml("> x <a title=\n> \"x href=y\">see https://x.io/a</a>"),
+    "<blockquote>\n<p>x <a title=\n\"x href=y\">see $url</a></p>\n</blockquote>\n");
 check('table cells', $unsafe->toHtml("|a|b|\n|-|-|\n|<a href=\"/u\">x ab@x.io</a>|ab@x.io|\n"),
     "<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td><a href=\"/u\">x ab@x.io</a></td>\n<td>$mail</td>\n</tr>\n</tbody>\n</table>\n");
 

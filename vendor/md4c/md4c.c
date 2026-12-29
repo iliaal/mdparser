@@ -4885,12 +4885,14 @@ md_raw_tag_has_href(MD_CTX* ctx, OFF off, OFF end)
         if(off - name == 4  &&  md_ascii_case_eq(STR(name), _T("href"), 4))
             return true;
 
-        while(off < end  &&  (ISWHITESPACE(off) || ISNEWLINE(off)))
+        /* Inside a recognized tag, '>' between attributes and values
+         * can only be a continuation line's block quote marker. */
+        while(off < end  &&  (ISWHITESPACE(off) || ISNEWLINE(off) || CH(off) == _T('>')))
             off++;
         if(off >= end  ||  CH(off) != _T('='))
             continue;
         off++;
-        while(off < end  &&  (ISWHITESPACE(off) || ISNEWLINE(off)))
+        while(off < end  &&  (ISWHITESPACE(off) || ISNEWLINE(off) || CH(off) == _T('>')))
             off++;
         if(off < end  &&  ISANYOF2(off, _T('"'), _T('\''))) {
             CHAR quote = CH(off);
