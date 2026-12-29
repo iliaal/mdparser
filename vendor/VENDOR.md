@@ -198,12 +198,17 @@ ASCII letter or `>`, and an e-mail address anything but `>` and the characters
 of a longer address (`md_is_email_autolink_start`); stock md4c wants whitespace,
 an opening bracket or an opening mark. An e-mail can end before any character
 but `-`, `_` and `@`, and its host must end in a letter. Known differences from
-cmark-gfm: nothing is linked right after `>`, and an address in the user info of
-a URL that md4c leaves as text stays text. `md_analyze_link_contents` takes
-`allow_autolinks`, which is false for link text, image descriptions and wiki
-links; stock md4c nests a link there unless the URL is the whole text. These
-spots are still unfixed upstream as of `f9e5eb23`. Drop the patches when a
-refreshed md4c passes `tests/137_autolink_boundaries.phpt`.
+cmark-gfm: nothing is linked right after `>`, no e-mail right after `@`, and no
+e-mail before the first `@` of a URL that md4c leaves as text.
+`md_analyze_link_contents` takes `allow_autolinks`, which is false for link
+text, image descriptions and wiki links; stock md4c nests a link there unless
+the URL is the whole text. With `MD_FLAG_RAWANCHORS`, which the `unsafe` option
+sets, `md_drop_autolinks_in_raw_anchors` drops the bare links between a raw
+`<a href="...">` and the next `</a>` in the same inline content, where cmark-gfm
+and stock md4c nest them; an `<a>` without `href` or without `</a>` drops none.
+These spots are still unfixed upstream as of `f9e5eb23`. Drop the patches when a
+refreshed md4c passes `tests/137_autolink_boundaries.phpt` and
+`tests/139_raw_anchor_autolinks.phpt`.
 
 The embedding hook is in `md_parse`. When `MD_PARSER_BAILOUT_GUARD` is
 defined, the call to `md_process_doc` runs inside the wrapper-provided guard.

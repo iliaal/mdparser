@@ -231,9 +231,11 @@ become `<a>` links without requiring `<angle bracket>` wrapping. As on GitHub,
 a URL with a scheme can follow punctuation or CJK text directly
 (`"https://example.com"`, `见https://example.com`), and an email address can
 have either on both sides. Unlike on GitHub, neither is linked right after a
-`>` in text, so the text of a raw `<a href="...">https://example.com</a>` stays
-as it is. An email needs a dotted host that ends in a letter; `pkg@1.2.3` stays
-text. Bare URLs in link text and image descriptions are not linked.
+`>` in text, and an email address is not linked right after an `@`. An email
+needs a dotted host that ends in a letter; `pkg@1.2.3` stays text. Bare URLs
+and emails in link text and image descriptions are not linked. With
+`unsafe: true`, neither are those between a raw `<a href="...">` and its `</a>`
+in the same paragraph, heading or table cell.
 
 ### `tagfilter: bool = true`
 

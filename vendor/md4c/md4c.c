@@ -4654,7 +4654,7 @@ md_is_email_autolink_start(MD_CTX* ctx, OFF line_beg, OFF beg)
 {
     OFF off = beg;
 
-    if(ISALNUM(beg-1)  ||  ISANYOF(beg-1, _T(".-_+")))
+    if(ISALNUM(beg-1)  ||  ISANYOF(beg-1, _T(".-_+@")))
         return false;
 
     while(off > line_beg  &&  !ISWHITESPACE(off-1)  &&  CH(off-1) != _T('@')) {
@@ -4708,7 +4708,8 @@ md_analyze_permissive_autolink(MD_CTX* ctx, int mark_index)
              * vendor/VENDOR.md): as in cmark-gfm, a URL can follow anything
              * but an ASCII letter, and an e-mail anything that is not part of
              * a longer address. Unlike there, neither starts right after '>',
-             * since '<a href="...">https://...</a>' is a link already. */
+             * since '<a href="...">https://...</a>' is a link already, and an
+             * e-mail doesn't start right after '@'. */
             if(opener->ch == '.'  ||  CH(beg-1) == _T('>')  ||
                (opener->ch == ':'  &&  ISALPHA(beg-1))  ||
                (opener->ch == '@'  &&  !md_is_email_autolink_start(ctx, line_beg, beg)))
@@ -4866,6 +4867,86 @@ md_analyze_permissive_autolink(MD_CTX* ctx, int mark_index)
     md_resolve_range(ctx, mark_index, mark_index + 1);
 }
 
+/* Whether the raw HTML tag at [beg, end), whose name ends at `off`, has an
+ * href attribute. Other characters between attributes, such as the block quote
+ * marker of a continuation line, are skipped. */
+static bool
+md_raw_tag_has_href(MD_CTX* ctx, OFF off, OFF end)
+{
+    while(off < end) {
+        OFF name = off;
+
+        while(off < end  &&  (ISALNUM(off) || ISANYOF(off, _T("_:.-"))))
+            off++;
+        if(off == name) {
+            off++;
+            continue;
+        }
+        if(off - name == 4  &&  md_ascii_case_eq(STR(name), _T("href"), 4))
+            return true;
+
+        while(off < end  &&  (ISWHITESPACE(off) || ISNEWLINE(off)))
+            off++;
+        if(off >= end  ||  CH(off) != _T('='))
+            continue;
+        off++;
+        while(off < end  &&  (ISWHITESPACE(off) || ISNEWLINE(off)))
+            off++;
+        if(off < end  &&  ISANYOF2(off, _T('"'), _T('\''))) {
+            CHAR quote = CH(off);
+
+            off++;
+            while(off < end  &&  CH(off) != quote)
+                off++;
+            off++;
+        } else {
+            while(off < end  &&  !ISWHITESPACE(off)  &&  !ISNEWLINE(off))
+                off++;
+        }
+    }
+    return false;
+}
+
+/* mdparser local patch (GFM autolink boundaries; see vendor/VENDOR.md): drop
+ * the permissive autolink candidates between a raw '<a href="...">' and its
+ * '</a>', which would nest a link. A tag that is never closed drops none. */
+static void
+md_drop_autolinks_in_raw_anchors(MD_CTX* ctx)
+{
+    int anchor = -1;
+    int i;
+
+    for(i = 0; i < ctx->n_marks; i++) {
+        MD_MARK* mark = &ctx->marks[i];
+        OFF beg = mark->beg;
+        OFF end;
+        bool closing;
+
+        /* A tag in an image description is text. */
+        if(mark->ch == _T('!')  &&  (mark->flags & MD_MARK_RESOLVED))
+            i = mark->next;
+        if(mark->ch != _T('<'))
+            continue;
+
+        end = ctx->marks[mark->next].beg;
+        closing = (CH(beg+1) == _T('/'));
+        beg += (closing ? 2 : 1);
+        if(!ISANYOF2(beg, _T('a'), _T('A'))  ||
+           !(ISWHITESPACE(beg+1) || ISNEWLINE(beg+1) || ISANYOF2(beg+1, _T('/'), _T('>'))))
+            continue;
+
+        if(!closing) {
+            anchor = (md_raw_tag_has_href(ctx, beg+1, end) ? i : -1);
+        } else if(anchor >= 0) {
+            for(; anchor < i; anchor++) {
+                if(ISANYOF3_(ctx->marks[anchor].ch, _T('@'), _T(':'), _T('.')))
+                    ctx->marks[anchor].ch = _T('D');
+            }
+            anchor = -1;
+        }
+    }
+}
+
 #define MD_ANALYZE_NOSKIP_EMPH  0x01
 
 /* mdparser local patch (performance; see vendor/VENDOR.md): takes MD_MARK_MASK
@@ -4991,6 +5072,9 @@ md_analyze_inlines(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines, int table
         }
         return ret;
     }
+
+    if((ctx->parser.flags & MD_FLAG_RAWANCHORS)  &&  (ctx->parser.flags & MD_FLAG_PERMISSIVEAUTOLINKS))
+        md_drop_autolinks_in_raw_anchors(ctx);
 
     /* (3) Emphasis and strong emphasis; permissive autolinks. */
     md_analyze_link_contents(ctx, lines, n_lines, 0, ctx->n_marks, true);
