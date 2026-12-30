@@ -38,6 +38,7 @@
 #define MDA_ERR_CELLS  4
 #define MDA_SHARED_CODE_MAX 64
 #define MDA_SHARED_HTML_MAX 64
+#define MDA_SHARED_BLOCK_LITERAL_MAX 128
 #define MDA_MAX_TABLE_CELLS 65536
 #define MDA_SHARED_TEXT_MAX 24
 #define MDA_SHARED_ATTR_MIN 32
@@ -65,6 +66,12 @@ typedef struct {
     zend_array *node;
     int kind;
 } mda_short_container;
+
+typedef struct {
+    zend_string *literal;
+    zend_string *info;
+    zend_array *node;
+} mda_short_literal_block;
 
 typedef struct {
     int depth;                 /* index of current open node */
@@ -110,6 +117,7 @@ typedef struct {
     /* Initialized only for documents eligible for sharing. */
     mda_short_container short_block[32];
     mda_short_container short_stateful_block[32];
+    mda_short_literal_block short_literal_block[2][16];
     zval single_text[128];       /* only indexed after initialization */
     unsigned char single_text_used[128];
 } mda_ctx;
@@ -570,6 +578,58 @@ static zend_always_inline void mda_finish_literal(mda_ctx *c)
     c->collecting = false;
 }
 
+/* Completed code/HTML blocks can share their entire array when the
+ * normalized literal and (for code) decoded info match. Longer info may
+ * be borrowed by shared_attr, so leave those nodes untouched: destroying
+ * a fresh node on a hit must not invalidate any borrowed attribute. */
+static void mda_finish_block_literal(mda_ctx *c, bool code)
+{
+    if (!c->share_text) {
+        mda_finish_literal(c);
+        return;
+    }
+    const char *text = c->lit_ptr ? c->lit_ptr : (c->litbuf.s ? ZSTR_VAL(c->litbuf.s) : "");
+    size_t len = c->lit_ptr ? c->lit_len : (c->litbuf.s ? ZSTR_LEN(c->litbuf.s) : 0);
+    if (len > MDA_SHARED_BLOCK_LITERAL_MAX) {
+        mda_finish_literal(c);
+        return;
+    }
+    zval *node = mda_top(c);
+    HashTable *fields = Z_ARRVAL_P(node);
+    zend_string *info = code ? Z_STR_P(zend_hash_find(fields, mda_key_info)) : NULL;
+    size_t info_len = info ? ZSTR_LEN(info) : 0;
+    if (info_len >= MDA_SHARED_ATTR_MIN) {
+        mda_finish_literal(c);
+        return;
+    }
+
+    size_t slot = len ^ info_len;
+    if (len) {
+        slot ^= (unsigned char)text[0] ^ (unsigned char)text[len / 2] ^ (unsigned char)text[len - 1];
+    }
+    if (info_len) {
+        slot ^= (unsigned char)ZSTR_VAL(info)[0] ^ (unsigned char)ZSTR_VAL(info)[info_len - 1];
+    }
+    mda_short_literal_block *entry = &c->short_literal_block[code][slot & 15];
+    zend_string *cached = entry->literal;
+    if (cached && ZSTR_LEN(cached) == len && memcmp(ZSTR_VAL(cached), text, len) == 0
+        && (!code || zend_string_equals(info, entry->info))) {
+        zend_array *array = entry->node;
+        zval_ptr_dtor(node);
+        GC_ADDREF(array);
+        ZVAL_ARR(node, array);
+        smart_str_free(&c->litbuf);
+        c->lit_ptr = NULL;
+        c->lit_len = 0;
+        c->collecting = false;
+        return;
+    }
+    mda_finish_literal(c);
+    entry->literal = Z_STR_P(zend_hash_find(fields, mda_key_literal));
+    entry->info = info;
+    entry->node = fields;
+}
+
 /* Unlike a code block, an inline code node has only type and literal. A
  * borrowed single-chunk literal is enough to reuse that completed node. */
 static void mda_finish_code(mda_ctx *c)
@@ -812,7 +872,7 @@ static int mda_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
             return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
         case MD_BLOCK_CODE:
         case MD_BLOCK_HTML:
-            mda_finish_literal(c);
+            mda_finish_block_literal(c, type == MD_BLOCK_CODE);
             return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
         default:
             return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
@@ -965,6 +1025,7 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
     if (c.share_text) {
         memset(c.short_block, 0, sizeof(c.short_block));
         memset(c.short_stateful_block, 0, sizeof(c.short_stateful_block));
+        memset(c.short_literal_block, 0, sizeof(c.short_literal_block));
     }
     c.wikilinks_enabled = (parser_flags & MD_FLAG_WIKILINKS) != 0;
 
