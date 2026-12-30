@@ -4098,19 +4098,12 @@ md_resolve_bracket_footnote(MD_CTX* ctx, MD_MARK* opener, MD_MARK* closer,
     /* Expand the opener to eat the '^' only for a resolved footnote. */
     opener->end = label_beg;
 
-    /* Assign index on first reference. */
-    if(def->index == 0) {
-        def->index = ++ctx->next_footnote_index;
-        if(ctx->footnote_order != NULL)
-            ctx->footnote_order[def->index - 1] = def;
-    }
-    def->ref_count++;
-
-    /* Store the public callback details in the dummy mark after the opener. */
+    /* mdparser local patch (see vendor/VENDOR.md): only remember the definition
+     * here, in the dummy mark after the opener. A table row resolves its
+     * brackets once to split it and again per cell, and math can cover them. */
     index_mark = opener + 1;
     MD_ASSERT(index_mark->ch == _T('D'));
-    index_mark->beg = def->index;
-    index_mark->end = def->ref_count;
+    index_mark->beg = (OFF) (def - ctx->footnote_hashtable.footnote_defs);
 
     /* Mark as resolved. */
     opener->flags |= MD_MARK_OPENER | MD_MARK_RESOLVED | MD_MARK_BRACKET_FOOTNOTEREF;
@@ -5263,17 +5256,26 @@ abort:
 }
 
 static int
-md_enter_leave_span_footnote_ref(MD_CTX* ctx, unsigned int id,
-                                 unsigned int ref_id, const CHAR* label, SZ label_size)
+md_enter_leave_span_footnote_ref(MD_CTX* ctx, MD_FOOTNOTE_DEF* def,
+                                 const CHAR* label, SZ label_size)
 {
     /* mdparser local patch (performance; see vendor/VENDOR.md): no zero-initialization. */
     MD_ATTRIBUTE_BUILD label_build;
     MD_SPAN_FOOTNOTE_REF_DETAIL det;
     int ret = 0;
 
+    /* mdparser local patch (see vendor/VENDOR.md): count the reference when it
+     * is reported. Assign index on first reference. */
+    if(def->index == 0) {
+        def->index = ++ctx->next_footnote_index;
+        if(ctx->footnote_order != NULL)
+            ctx->footnote_order[def->index - 1] = def;
+    }
+    def->ref_count++;
+
     label_build.substr_types = label_build.trivial_types;
-    det.id = id;
-    det.ref_id = ref_id;
+    det.id = def->index;
+    det.ref_id = def->ref_count;
     MD_CHECK(md_build_attribute(ctx, label, label_size, 0,
                                 &det.label, &label_build));
 
@@ -5477,8 +5479,7 @@ md_process_inlines(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines)
                         MD_ASSERT(mark->ch != ']');
                         MD_ASSERT(index_mark->ch == 'D');
                         MD_CHECK(md_enter_leave_span_footnote_ref(ctx,
-                                      (unsigned int) index_mark->beg,
-                                      (unsigned int) index_mark->end,
+                                      &ctx->footnote_hashtable.footnote_defs[index_mark->beg],
                                       STR(opener->end), closer->beg - opener->end));
                         /* Redirect the opener's end past the whole [^label]
                          * so that the post-switch "off = mark->end" skips

@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `autolink`, an email address is linked next to quotes, colons, commas and CJK text too, as on GitHub: `"me@a.io"`, `me@a.io: hi`, `邮箱：me@a.io`. A host that ends in a digit, as in `pkg@1.2.3`, is no longer an email link.
 - With `autolink`, an email address immediately after `@` stays text. For example, `a@ab@x.io` no longer links `ab@x.io`.
 - With `unsafe` and `autolink`, a bare URL, `www.` address or email between a raw `<a href="...">` and its `</a>` stays text: `<a href="/u">see https://a.io</a>` and `<a href="mailto:me@a.io">Email me@a.io</a>` render one `<a>`, not one inside the other. `toAst()` and `toXml()` no longer report a link node there with `unsafe` on.
+- With `footnotes`, as in `Options::github()`, a footnote reference in a table cell is counted once, not twice. A lone one now has the id `fnref-1-1`, not `fnref-1-2`, and the footnote no longer gets extra `↩` links that point nowhere.
+- With `footnotes`, a footnote referenced only in a table cell past the last column, which is not rendered, is no longer listed, as on GitHub. `toAst()` and `toXml()` no longer report its definition.
+- With `footnotes` and `latexMath`, `[^n]` inside math is not counted as a footnote reference: it no longer adds a `↩` link that points nowhere, or lists a footnote that nothing else refers to.
 
 ### Performance
 
