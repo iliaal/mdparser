@@ -202,7 +202,9 @@ but `-`, `_` and `@`, and its host must end in a letter. In
 digits and marks, and a URL or e-mail host can hold `--`; stock md4c stops at
 both. A URL host also ends before the punctuation in `md_is_url_end_punct`, and
 an ASCII host with a dot in it (`www.` aside) before a full stop or `_` and
-non-ASCII text. ASCII letters and digits are taken first, for speed.
+non-ASCII text. `md_is_never_in_host` lists the other characters that can't be
+in a host, by their general category in Unicode 15.1, and `md_is_host_joiner`
+allows U+200C and U+200D only between two non-ASCII host characters. ASCII letters and digits are taken first, for speed.
 Where a host runs into the scheme of another URL, the first URL or e-mail stays
 text.
 Known differences from cmark-gfm: nothing is linked right after `>`, no e-mail
@@ -220,8 +222,9 @@ sets, `md_drop_autolinks_in_raw_anchors` drops the bare links between a raw
 and stock md4c nest them; an `<a>` without `href` or without `</a>` drops none.
 These spots are still unfixed upstream as of `f9e5eb23`. Drop the patches when a
 refreshed md4c passes `tests/137_autolink_boundaries.phpt`,
-`tests/139_raw_anchor_autolinks.phpt` and
-`tests/141_autolink_international_hosts.phpt`.
+`tests/139_raw_anchor_autolinks.phpt`,
+`tests/141_autolink_international_hosts.phpt` and
+`tests/145_autolink_host_neighbours.phpt`.
 
 The footnote-count patch numbers a reference when it is reported.
 `md_resolve_bracket_footnote` only stores the index of the definition, and
