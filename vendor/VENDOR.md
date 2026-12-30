@@ -223,6 +223,16 @@ refreshed md4c passes `tests/137_autolink_boundaries.phpt`,
 `tests/139_raw_anchor_autolinks.phpt` and
 `tests/141_autolink_international_hosts.phpt`.
 
+The footnote-count patch numbers a reference when it is reported.
+`md_resolve_bracket_footnote` only stores the index of the definition, and
+`md_enter_leave_span_footnote_ref` assigns the footnote's number and counts the
+reference. Stock md4c does both while it resolves brackets, which happens twice
+for a table row (once to split it, once per cell) and also for a reference that
+ends up inside TeX math or in a cell past the last column. A reference in an
+image description is still reported, so it counts, as in cmark-gfm. Still
+unfixed upstream as of `f9e5eb23`. Drop the patch when a refreshed md4c passes
+`tests/144_footnote_reference_counts.phpt`.
+
 The embedding hook is in `md_parse`. When `MD_PARSER_BAILOUT_GUARD` is
 defined, the call to `md_process_doc` runs inside the wrapper-provided guard.
 A Zend memory-limit bailout can otherwise jump past md4c's cleanup and leak
@@ -250,9 +260,8 @@ stripped, the upstream code matches the local patch line for line:
   full-reference label. `tests/096_reference_link_label_marks.phpt` covers it.
 - `f353ad6`: `md_process_footnote_defs` emits definitions through the
   `footnote_order` pointer array, so the label hash table keeps its targets,
-  and `md_resolve_bracket_footnote` appends references first found inside a
-  footnote body. `tests/099_footnote_definition_lookup_after_ordering.phpt`
-  covers it.
+  and a reference first found inside a footnote body appends its definition.
+  `tests/099_footnote_definition_lookup_after_ordering.phpt` covers it.
 - `ae821cb`: `md_resolve_bracket_footnote` widens the opener over `^` only
   after the definition lookup succeeds. `tests/103_failed_footnote_probe.phpt`
   covers it.
@@ -365,8 +374,9 @@ md4c is a small, self-contained library, so a refresh is a drop-in:
    raw HTML openers, `tests/128_table_block_boundaries.phpt` for where tables
    start and end, and `tests/oom/run.sh` for the out-of-memory error paths. Run
    `tests/099_footnote_definition_lookup_after_ordering.phpt` for footnote
-   definition lookup after first-reference ordering, and
-   `tests/103_failed_footnote_probe.phpt` for failed footnote probes.
+   definition lookup after first-reference ordering,
+   `tests/103_failed_footnote_probe.phpt` for failed footnote probes, and
+   `tests/144_footnote_reference_counts.phpt` for footnote reference counts.
    That sweep is the only gate on most of them;
    `mdparser.parse_memory_limit` reaches only the paths near its own
    boundary.
