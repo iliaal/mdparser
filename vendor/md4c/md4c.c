@@ -4563,16 +4563,57 @@ md_scan_right_for_resolved_mark(MD_CTX* ctx, MD_MARK* mark_from, OFF off, MD_MAR
     return NULL;
 }
 
+/* Whether a bare URL ends right before this non-ASCII character of a sentence:
+ * a dash, a quotation mark, an ellipsis, or common CJK, fullwidth or Arabic
+ * punctuation. The middle dots of "paral\u00b7lel.cat" and Japanese hosts are
+ * not here, since the link would then go to another host. */
+static bool
+md_is_url_end_punct(unsigned codepoint)
+{
+    return codepoint == 0x00ab || codepoint == 0x00bb
+        || codepoint == 0x060c || codepoint == 0x061b || codepoint == 0x061f
+        || ISIN_(codepoint, 0x2010, 0x2015) || ISIN_(codepoint, 0x2018, 0x201f)
+        || codepoint == 0x2026 || codepoint == 0x2039 || codepoint == 0x203a
+        || codepoint == 0x3001 || codepoint == 0x3002
+        || ISIN_(codepoint, 0x3008, 0x3011)
+        || codepoint == 0xff01 || codepoint == 0xff08 || codepoint == 0xff09
+        || codepoint == 0xff0c || codepoint == 0xff1a || codepoint == 0xff1b
+        || codepoint == 0xff1f;
+}
+
+/* Whether a non-ASCII character that is no space, punctuation or symbol still
+ * can't be in the host of a bare URL: a superscript, fraction or circled number
+ * such as a footnote mark, a direction mark, a line separator or another
+ * invisible character, a surrogate or a private-use character. U+200C and U+200D occur in Persian and Indic hosts. */
+static bool
+md_is_never_in_host(unsigned codepoint)
+{
+    return ISIN_(codepoint, 0x0080, 0x009f) || codepoint == 0x00ad
+        || codepoint == 0x00b2 || codepoint == 0x00b3 || codepoint == 0x00b9
+        || ISIN_(codepoint, 0x00bc, 0x00be) || codepoint == 0x061c
+        || codepoint == 0x200b || codepoint == 0x200e || codepoint == 0x200f
+        || ISIN_(codepoint, 0x2028, 0x202e) || ISIN_(codepoint, 0x2060, 0x209f)
+        || ISIN_(codepoint, 0x2150, 0x215f) || ISIN_(codepoint, 0x2460, 0x24ff)
+        || ISIN_(codepoint, 0x2776, 0x2793) || ISIN_(codepoint, 0xd800, 0xf8ff)
+        || codepoint == 0xfeff || ISIN_(codepoint, 0xfff9, 0xfffb);
+}
+
+/* mdparser local patch (GFM autolink boundaries; see vendor/VENDOR.md): with
+ * `unicode`, non-ASCII letters, digits and marks count as alphanumeric. */
 static int
 md_analyze_permissive_autolink_segment(MD_CTX* ctx, OFF off, OFF end, OFF* p_end,
-            int scan_backwards, MD_CHAR component_delim, const MD_CHAR* word_extra,
+            int scan_backwards, bool unicode, MD_CHAR component_delim, const MD_CHAR* word_extra,
             const MD_CHAR* word_delims, MD_MARK** p_cursor)
 {
     int n_components = 0;
     int n_open_brackets = 0;
     bool seen_word_delim = true;
     bool seen_component_delim = true;
+    bool ascii_only = true;
     OFF component_beg = off;
+    /* The dots after which an ASCII host is complete: one in "a.io", but two
+     * in "www.a.io", since "www.a" goes on in "www.a.\u4e2d\u56fd". */
+    int n_host_dots = (unicode  &&  end - off >= 4  &&  md_ascii_case_eq(STR(off), _T("www."), 4)) ? 3 : 2;
 
     if(word_extra == NULL)
         word_extra = _T("");
@@ -4580,6 +4621,34 @@ md_analyze_permissive_autolink_segment(MD_CTX* ctx, OFF off, OFF end, OFF* p_end
         word_delims = _T("");
 
     while(off != end) {
+        /* Most of a host is ASCII letters and digits. */
+        if(!scan_backwards  &&  ISALNUM(off)) {
+            seen_word_delim = false;
+            seen_component_delim = false;
+            off++;
+            continue;
+        }
+
+        if(unicode  &&  !ISASCII(off)) {
+            SZ char_size;
+            unsigned codepoint = md_decode_unicode(ctx->text, off, end, &char_size);
+
+            /* An invalid byte decodes as a single one. */
+            if(char_size == 1  ||  ISUNICODEWHITESPACE_(codepoint)  ||
+               md_is_unicode_punct__(codepoint)  ||  md_is_never_in_host(codepoint))
+                break;
+            /* Text without a space can follow the full stop after a URL, or an
+             * '_': "https://a.io.\u7136\u540e", "https://a.io_\u7136\u540e". */
+            if(ascii_only  &&  (CH(off-1) == _T('_')  ||
+               (CH(off-1) == _T('.')  &&  n_components >= n_host_dots)))
+                break;
+            ascii_only = false;
+            seen_word_delim = false;
+            seen_component_delim = false;
+            off += char_size;
+            continue;
+        }
+
         if(scan_backwards)
             off--;
 
@@ -4610,7 +4679,8 @@ md_analyze_permissive_autolink_segment(MD_CTX* ctx, OFF off, OFF end, OFF* p_end
             seen_word_delim = false;
             seen_component_delim = false;
         } else {
-            if(seen_word_delim)
+            /* mdparser local patch: a host can hold "--" ("xn--bcher-kva.de"). */
+            if(seen_word_delim  &&  (scan_backwards  ||  CH(off) != _T('-')  ||  CH(off-1) != _T('-')))
                 break;
 
             if(ISANYOF(off, word_delims)) {
@@ -4684,7 +4754,7 @@ md_analyze_permissive_autolink(MD_CTX* ctx, int mark_index)
     if(opener->ch == '@') {
         MD_ASSERT(CH(opener->beg) == _T('@'));
         if(md_analyze_permissive_autolink_segment(ctx, beg, line_beg, &beg, true,
-                _T('\0'), NULL, _T(".-_+"), &left_cursor) < 1)
+                false, _T('\0'), NULL, _T(".-_+"), &left_cursor) < 1)
             return;
 
         /* Swallow optional "mailto:" or "xmpp:" before it. */
@@ -4721,8 +4791,22 @@ md_analyze_permissive_autolink(MD_CTX* ctx, int mark_index)
      * a single component is enough (e.g. "http://localhost"); WWW and e-mail
      * autolinks require at least two components delimited with a dot. */
     if(md_analyze_permissive_autolink_segment(ctx, end, line_end, &end, false,
-            _T('.'), NULL, _T("-_"), &right_cursor) < (opener->ch == ':' ? 1 : 2))
+            opener->ch != '@', _T('.'), NULL, _T("-_"), &right_cursor) < (opener->ch == ':' ? 1 : 2))
         return;
+
+    /* mdparser local patch: in "https://a.io和https://b.io" the first host ran
+     * into the scheme of the next URL. Leave that URL its link. */
+    if(end+2 < line_end  &&  md_ascii_eq(STR(end), _T("://"), 3)) {
+        OFF scheme = end;
+
+        while(ISALPHA(scheme-1))
+            scheme--;
+        if(scheme > opener->end  &&
+           ((end - scheme == 5  &&  md_ascii_eq(STR(scheme), _T("https"), 5))  ||
+            (end - scheme == 4  &&  md_ascii_eq(STR(scheme), _T("http"), 4))  ||
+            (end - scheme == 3  &&  md_ascii_eq(STR(scheme), _T("ftp"), 3))))
+            return;
+    }
 
     /* As in cmark-gfm, an e-mail host ends with a letter ("pkg@1.2.3" is text)
      * and isn't cut short at '-', '_' or '@', unless the '_' is a delimiter.
@@ -4848,7 +4932,8 @@ md_analyze_permissive_autolink(MD_CTX* ctx, int mark_index)
      * resolved closer mark just after the suspected autolink. (Anything we
      * have excluded from the URL tail above is a fine follower too.) */
     if(opener->ch != '@' && !tail_trimmed && end < line_end && !ISUNICODEWHITESPACE(end) &&
-            !ISANYOF(end, _T(")}].!?,;:*_~'\"<"))) {
+            !ISANYOF(end, _T(")}].!?,;:*_~'\"<")) &&
+            !md_is_url_end_punct(md_decode_unicode(ctx->text, end, line_end, NULL))) {
         MD_MARK* mark;
 
         mark = md_scan_right_for_resolved_mark(ctx, right_cursor, end, &right_cursor);
