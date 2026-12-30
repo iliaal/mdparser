@@ -74,6 +74,14 @@ typedef struct {
 } mda_short_literal_block;
 
 typedef struct {
+    zend_string *literal;
+    zend_string *url;
+    zend_string *title;
+    zend_array *node;
+    MD_SPANTYPE kind;
+} mda_short_link;
+
+typedef struct {
     int depth;                 /* index of current open node */
     int in_thead;              /* >0 while inside MD_BLOCK_THEAD */
     int th_col;                /* column index within the header row */
@@ -94,6 +102,9 @@ typedef struct {
     zval leaf_blank;
     zval leaf_empty_cell;
     bool share_text;
+    bool share_links;
+    unsigned short_link_probes;
+    unsigned short_link_hits;
     unsigned single_text_count;
     uint64_t single_text_mask[2];
     /* Borrowed from completed inline code and HTML nodes in this result. */
@@ -118,6 +129,7 @@ typedef struct {
     mda_short_container short_block[32];
     mda_short_container short_stateful_block[32];
     mda_short_literal_block short_literal_block[2][16];
+    mda_short_link short_link[32];
     zval single_text[128];       /* only indexed after initialization */
     unsigned char single_text_used[128];
 } mda_ctx;
@@ -549,6 +561,62 @@ static void mda_share_short_container(mda_ctx *c, mda_short_container *cache, in
     entry->kind = kind;
 }
 
+/* Simple links, images and wikilinks differ by kind, decoded URL/title and
+ * one borrowed text run. Attributes of 32 bytes or more stay on the original
+ * path: the shared-attribute cache may borrow them from the fresh node. */
+static void mda_share_short_link(mda_ctx *c, MD_SPANTYPE kind)
+{
+    mda_frame *f = &c->stack[c->depth];
+    size_t len = c->text_len;
+    if (!c->share_links || f->children || c->textrun.s || !c->text_ptr
+        || len == 0 || len > MDA_SHARED_TEXT_MAX) {
+        return;
+    }
+    HashTable *fields = Z_ARRVAL(f->node);
+    zend_string *url = Z_STR_P(zend_hash_find(fields, mda_key_url));
+    zend_string *title = kind == MD_SPAN_WIKILINK
+        ? NULL : Z_STR_P(zend_hash_find(fields, mda_key_title));
+    if (ZSTR_LEN(url) >= MDA_SHARED_ATTR_MIN || (title && ZSTR_LEN(title) >= MDA_SHARED_ATTR_MIN)) {
+        return;
+    }
+    const char *text = c->text_ptr;
+    size_t slot = (zend_inline_hash_func(text, len) ^ zend_string_hash_val(url)
+        ^ (title ? zend_string_hash_val(title) : 0) ^ (unsigned)kind) & 31;
+    mda_short_link *entry = &c->short_link[slot];
+    if (c->short_link_probes < 64) {
+        c->short_link_probes++;
+    }
+    if (entry->literal && entry->kind == kind
+        && ZSTR_LEN(entry->literal) == len && memcmp(ZSTR_VAL(entry->literal), text, len) == 0
+        && zend_string_equals(entry->url, url)
+        && (!title || zend_string_equals(entry->title, title))) {
+        if (c->short_link_hits < 2) c->short_link_hits++;
+        if (c->short_link_probes == 64 && c->short_link_hits < 2) {
+            c->share_links = false;
+        }
+        zend_array *node = entry->node;
+        zval_ptr_dtor(&f->node);
+        GC_ADDREF(node);
+        ZVAL_ARR(&f->node, node);
+        c->text_ptr = NULL;
+        c->text_len = 0;
+        return;
+    }
+    /* Unique-link documents cannot amortize the cache bookkeeping. Stop
+     * probing after a 64-candidate sample with fewer than two hits. */
+    if (c->short_link_probes == 64 && c->short_link_hits < 2) {
+        c->share_links = false;
+        return;
+    }
+    mda_flush_textrun(c);
+    zval *child = zend_hash_index_find(f->children, 0);
+    entry->literal = Z_STR_P(zend_hash_find(Z_ARRVAL_P(child), mda_key_literal));
+    entry->url = url;
+    entry->title = title;
+    entry->node = fields;
+    entry->kind = kind;
+}
+
 /* Pop the top node and append it to its parent. */
 static bool mda_pop(mda_ctx *c)
 {
@@ -946,6 +1014,11 @@ static int mda_leave_span(MD_SPANTYPE type, void *detail, void *userdata)
         case MD_SPAN_CODE:
             mda_finish_code(c);
             break;
+        case MD_SPAN_A:
+        case MD_SPAN_IMG:
+        case MD_SPAN_WIKILINK:
+            mda_share_short_link(c, type);
+            break;
         case MD_SPAN_EM:
         case MD_SPAN_STRONG:
         case MD_SPAN_DEL:
@@ -1022,10 +1095,12 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
     memset(&c, 0, offsetof(mda_ctx, stack));
     /* Small excerpts rarely repeat enough text or attributes to amortize sharing. */
     c.share_text = len >= 1024;
+    c.share_links = c.share_text;
     if (c.share_text) {
         memset(c.short_block, 0, sizeof(c.short_block));
         memset(c.short_stateful_block, 0, sizeof(c.short_stateful_block));
         memset(c.short_literal_block, 0, sizeof(c.short_literal_block));
+        memset(c.short_link, 0, sizeof(c.short_link));
     }
     c.wikilinks_enabled = (parser_flags & MD_FLAG_WIKILINKS) != 0;
 
