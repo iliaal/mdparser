@@ -1,0 +1,59 @@
+name: macOS
+
+# GitHub's Mac runners are few and slow to start, so these jobs run weekly and
+# before a release (start them by hand), not on pull requests.
+on:
+  schedule:
+    - cron: '30 6 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: PHP ${{ matrix.php }} - macOS
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Mirrors the PHP set release-linux.yml ships prebuilt macOS binaries
+        # for (8.4, 8.5); a version built at release time but never built here
+        # would first fail on the release runner, after the tag is live. 8.6
+        # is absent from both: the Homebrew php@8.6 formula setup-php installs
+        # builds php-src ed13285, 23 commits behind the php-8.6.0 tag.
+        php: ['8.2', '8.3', '8.4', '8.5']
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@e8d43d139fbfbe401c32ef3a3a32e14075f20122 # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
+        with:
+          php-version: ${{ matrix.php }}
+          tools: phpize, php-config
+
+      - name: Build extension
+        run: |
+          phpize
+          ./configure --enable-mdparser
+          make -j$(sysctl -n hw.ncpu)
+
+      - name: Run tests
+        run: |
+          export TEST_PHP_EXECUTABLE=$(which php)
+          export TEST_PHP_ARGS="-d extension=$(pwd)/modules/mdparser.so"
+          export NO_INTERACTION=1
+          set +e
+          php run-tests.php --show-diff -g FAIL,BORK,LEAK,XLEAK tests/ 2>&1 | tee /tmp/mdparser-phpt.txt
+          STATUS=${PIPESTATUS[0]}
+          set -e
+          # 077 skips without ASAN_OPTIONS; expect exactly that one skip.
+          # 104 needs /proc to find the loaded module, so it skips here.
+          scripts/check-phpt-result.sh /tmp/mdparser-phpt.txt "$STATUS" 2
