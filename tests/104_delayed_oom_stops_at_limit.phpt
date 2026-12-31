@@ -110,6 +110,44 @@ foreach ($cases as $name => [$limit, $code]) {
         : "FAIL: {$name} (rc={$rc}, peak=" . ($peak ?? 'none') . ")\n";
 }
 
+/* These complete inline HTML spans reach NUL replacement as one callback,
+ * unlike HTML blocks where md4c delivers separate NUL callbacks. The ready
+ * marker proves the source and parser were constructed before the fatal.
+ * On the unguarded replacement loop the child reaches the hard limit. */
+$rawCases = [
+    'unsafe inline comment' => [
+        '$src = "x <!--" . str_repeat("\0", 2 << 20) . "-->";'
+        . '$p = new MdParser\\Parser(new MdParser\\Options(unsafe: true));'
+        . 'echo "raw-render-ready\n"; $p->toHtml($src);',
+    ],
+    'unsafe inline attribute without tag filter' => [
+        '$src = "x <span title=\"" . str_repeat("\0", 2 << 20) . "\">";'
+        . '$p = new MdParser\\Parser(new MdParser\\Options(unsafe: true, tagfilter: false));'
+        . 'echo "raw-render-ready\n"; $p->toInlineHtml($src);',
+    ],
+    'AST inline comment' => [
+        '$src = "x <!--" . str_repeat("\0", 2 << 20) . "-->";'
+        . '$p = new MdParser\\Parser;'
+        . 'echo "raw-render-ready\n"; $p->toAst($src);',
+    ],
+    'AST inline attribute' => [
+        '$src = "x <span title=\"" . str_repeat("\0", 2 << 20) . "\">";'
+        . '$p = new MdParser\\Parser;'
+        . 'echo "raw-render-ready\n"; $p->toAst($src);',
+    ],
+];
+foreach ($rawCases as $name => [$code]) {
+    $limit = 8 * $mb;
+    [$rc, $peak, $output] = runChild($module, $limit, $code);
+    $ok = $rc === 255
+        && str_contains($output, "raw-render-ready\n")
+        && str_contains($output, 'Allowed memory size')
+        && $peak !== null
+        && $peak <= $limit + intdiv($limit, 2);
+    echo $ok ? "OK: {$name}\n"
+        : "FAIL: {$name} (rc={$rc}, peak=" . ($peak ?? 'none') . ")\n";
+}
+
 ?>
 --EXPECT--
 OK: toAst stops at the next callback
@@ -120,3 +158,7 @@ OK: xml escape of one text run
 OK: toInlineHtml escape of one text run
 OK: html escape of one code line
 OK: html invalid UTF-8 rebuild
+OK: unsafe inline comment
+OK: unsafe inline attribute without tag filter
+OK: AST inline comment
+OK: AST inline attribute

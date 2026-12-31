@@ -757,8 +757,9 @@ static void mda_finish_code(mda_ctx *c)
 
 /* Inline raw HTML has only type and literal. Reuse a completed node for
  * a bounded, unchanged byte slice; NUL replacement stays on the original
- * path, and code and block HTML nodes are handled separately. */
-static void mda_inline_html(mda_ctx *c, zval *out, const char *text, size_t size)
+ * path, and code and block HTML nodes are handled separately. Return false
+ * after disposing the incomplete node when the engine queues an OOM. */
+static bool mda_inline_html(mda_ctx *c, zval *out, const char *text, size_t size)
 {
     bool has_nul = UNEXPECTED(memchr(text, '\0', size) != NULL);
     if (c->share_text && size <= MDA_SHARED_HTML_MAX && !has_nul) {
@@ -768,22 +769,28 @@ static void mda_inline_html(mda_ctx *c, zval *out, const char *text, size_t size
             zend_array *node = c->short_html[slot].node;
             GC_ADDREF(node);
             ZVAL_ARR(out, node);
-            return;
+            return true;
         }
         mda_new_node(out, MDA_T_html_inline);
         mda_kstrl(out, mda_key_literal, text, size);
         c->short_html[slot].literal = Z_STR_P(zend_hash_find(Z_ARRVAL_P(out), mda_key_literal));
         c->short_html[slot].node = Z_ARRVAL_P(out);
-        return;
+        return true;
     }
     mda_new_node(out, MDA_T_html_inline);
     if (has_nul) {
         smart_str clean = {0};
         mdparser_md4c_append_nul_replaced(&clean, text, size);
+        if (UNEXPECTED(mdparser_md4c_oom_pending())) {
+            smart_str_free(&clean);
+            zval_ptr_dtor(out);
+            return false;
+        }
         mda_kstr(out, mda_key_literal, smart_str_extract(&clean));
     } else {
         mda_kstrl(out, mda_key_literal, text, size);
     }
+    return true;
 }
 
 /* ---- callbacks ------------------------------------------------------- */
@@ -1097,7 +1104,9 @@ static int mda_text(MD_TEXTTYPE type, const char *text, MD_SIZE size, void *user
             break;
         case MD_TEXT_HTML:
             mda_flush_textrun(c);
-            mda_inline_html(c, &n, text, size);
+            if (!mda_inline_html(c, &n, text, size)) {
+                return MDPARSER_MD4C_OOM_STATUS;
+            }
             break;
         case MD_TEXT_ENTITY: {
             /* Decoded bytes contain no NUL (append_cp maps 0 to U+FFFD),

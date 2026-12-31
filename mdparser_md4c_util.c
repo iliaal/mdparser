@@ -43,14 +43,21 @@ void mdparser_md4c_append_cp(smart_str *out, unsigned cp)
 
 void mdparser_md4c_append_nul_replaced(smart_str *out, const char *text, size_t size)
 {
-    const char *nul;
-    while ((nul = memchr(text, '\0', size)) != NULL) {
-        smart_str_appendl(out, text, (size_t)(nul - text));
-        smart_str_appendl(out, "\xef\xbf\xbd", 3);
-        size -= (size_t)(nul - text) + 1;
+    while (!mdparser_md4c_oom_pending()) {
+        const char *nul = memchr(text, '\0', size);
+        if (EXPECTED(!nul)) {
+            smart_str_appendl(out, text, size);
+            return;
+        }
+        /* Reserve the prefix and replacement together so only one Zend
+         * allocation can queue a memory-limit error in this iteration. */
+        size_t prefix = (size_t)(nul - text);
+        char *dst = smart_str_extend(out, prefix + 3);
+        memcpy(dst, text, prefix);
+        memcpy(dst + prefix, "\xef\xbf\xbd", 3);
+        size -= prefix + 1;
         text = nul + 1;
     }
-    smart_str_appendl(out, text, size);
 }
 
 int mdparser_md4c_decode_entity_cps(const char *text, MD_SIZE size, unsigned cps[2])
