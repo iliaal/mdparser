@@ -65,6 +65,28 @@ int mdparser_md4c_decode_entity_cps(const char *text, MD_SIZE size, unsigned cps
         cps[0] = cp;
         return 1;
     }
+    /* Common XML escapes and nonbreaking space avoid the general name
+     * lookup. Match the complete spelling; all other names still use
+     * the vendored table. */
+    unsigned common = 0;
+    switch (size) {
+        case 4:
+            if (memcmp(text, "&lt;", 4) == 0) common = '<';
+            else if (memcmp(text, "&gt;", 4) == 0) common = '>';
+            break;
+        case 5:
+            if (memcmp(text, "&amp;", 5) == 0) common = '&';
+            break;
+        case 6:
+            if (memcmp(text, "&quot;", 6) == 0) common = '"';
+            else if (memcmp(text, "&apos;", 6) == 0) common = '\'';
+            else if (memcmp(text, "&nbsp;", 6) == 0) common = 160;
+            break;
+    }
+    if (common) {
+        cps[0] = common;
+        return 1;
+    }
     const ENTITY *e = entity_lookup(text, size);
     if (e == NULL) {
         return 0;
