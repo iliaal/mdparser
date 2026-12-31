@@ -4576,19 +4576,70 @@ md_is_url_end_punct(unsigned codepoint)
 
 /* Whether a non-ASCII character that is no space, punctuation or symbol still
  * can't be in the host of a bare URL: a superscript, fraction or circled number
- * such as a footnote mark, a direction mark, a line separator or another
- * invisible character, a surrogate or a private-use character. U+200C and U+200D occur in Persian and Indic hosts. */
+ * such as a footnote mark, the parts of a keycap emoji, a direction mark or
+ * another invisible character, or a private-use one. From Unicode 15.1: general
+ * categories No, Me, Cc, Cf, Cs and Co, invisible letters and marks, marks for
+ * symbols, and planes 4 and up. A range can span spaces, punctuation, symbols and
+ * unassigned characters. For U+200C and U+200D see md_is_host_joiner(). */
 static bool
 md_is_never_in_host(unsigned codepoint)
 {
-    return ISIN_(codepoint, 0x0080, 0x009f) || codepoint == 0x00ad
-        || codepoint == 0x00b2 || codepoint == 0x00b3 || codepoint == 0x00b9
-        || ISIN_(codepoint, 0x00bc, 0x00be) || codepoint == 0x061c
-        || codepoint == 0x200b || codepoint == 0x200e || codepoint == 0x200f
-        || ISIN_(codepoint, 0x2028, 0x202e) || ISIN_(codepoint, 0x2060, 0x209f)
-        || ISIN_(codepoint, 0x2150, 0x215f) || ISIN_(codepoint, 0x2460, 0x24ff)
-        || ISIN_(codepoint, 0x2776, 0x2793) || ISIN_(codepoint, 0xd800, 0xf8ff)
-        || codepoint == 0xfeff || ISIN_(codepoint, 0xfff9, 0xfffb);
+#define R(cp_min, cp_max)   ((cp_min) | 0x40000000), ((cp_max) | 0x80000000)
+#define S(cp)               (cp)
+    static const unsigned NEVER_IN_HOST_MAP[] = {
+        R(0x0080,0x009f), R(0x00ad,0x00b3), S(0x00b9), R(0x00bc,0x00be), S(0x034f),
+        R(0x0488,0x0489), R(0x0600,0x0605), S(0x061c), S(0x06dd), S(0x070f), R(0x0890,0x0891),
+        S(0x08e2), R(0x09f4,0x09f9), R(0x0b72,0x0b77), R(0x0bf0,0x0bf2), R(0x0c78,0x0c7e),
+        R(0x0d58,0x0d5e), R(0x0d70,0x0d78), R(0x0f2a,0x0f33), R(0x115f,0x1160),
+        R(0x1369,0x137c), R(0x17b4,0x17b5), R(0x17f0,0x180f), S(0x19da), S(0x1abe), S(0x200b),
+        R(0x200e,0x20ff), R(0x2150,0x215f), R(0x2189,0x2793), S(0x2cfd), S(0x3164),
+        R(0x3192,0x3195), R(0x3220,0x32bf), R(0xa670,0xa672), R(0xa830,0xa835),
+        R(0xd800,0xf8ff), R(0xfe00,0xfe0f), S(0xfeff), S(0xffa0), R(0xfff9,0xfffb),
+        R(0x10107,0x10133), R(0x10175,0x1018b), R(0x102e1,0x102fb), R(0x10320,0x10323),
+        R(0x10858,0x1085f), R(0x10879,0x1087f), R(0x108a7,0x108af), R(0x108fb,0x108ff),
+        R(0x10916,0x1091b), R(0x109bc,0x109bd), R(0x109c0,0x109ff), R(0x10a40,0x10a48),
+        R(0x10a7d,0x10a7e), R(0x10a9d,0x10a9f), R(0x10aeb,0x10aef), R(0x10b58,0x10b5f),
+        R(0x10b78,0x10b7f), R(0x10ba9,0x10baf), R(0x10cfa,0x10cff), R(0x10e60,0x10e7e),
+        R(0x10f1d,0x10f26), R(0x10f51,0x10f54), R(0x10fc5,0x10fcb), R(0x11052,0x11065),
+        S(0x110bd), S(0x110cd), R(0x111e1,0x111f4), R(0x1173a,0x1173b), R(0x118ea,0x118f2),
+        R(0x11c5a,0x11c6c), R(0x11fc0,0x11fd4), R(0x13430,0x1343f), R(0x16b5b,0x16b61),
+        R(0x16e80,0x16e96), R(0x1bca0,0x1bca3), R(0x1d173,0x1d17a), R(0x1d2c0,0x1d378),
+        R(0x1e8c7,0x1e8cf), R(0x1ec71,0x1ed3d), R(0x1f100,0x1f10c), R(0x40000,0x10ffff)
+    };
+#undef R
+#undef S
+
+    /* Most letters: Latin to Hebrew, Arabic, Hindi, Thai, CJK and Hangul. For
+     * speed only. */
+    if(ISIN_(codepoint, 0x00bf, 0x034e)  ||  ISIN_(codepoint, 0x0350, 0x0487)  ||
+       ISIN_(codepoint, 0x048a, 0x05ff)  ||  ISIN_(codepoint, 0x061d, 0x06dc)  ||
+       ISIN_(codepoint, 0x08e3, 0x09f3)  ||  ISIN_(codepoint, 0x0d79, 0x0f29)  ||
+       ISIN_(codepoint, 0x32c0, 0xa66f)  ||  ISIN_(codepoint, 0xa836, 0xd7ff))
+        return false;
+
+    return md_unicode_bsearch__(codepoint, NEVER_IN_HOST_MAP, SIZEOF_ARRAY(NEVER_IN_HOST_MAP)) >= 0;
+}
+
+static bool
+md_is_non_ascii_host_char(unsigned codepoint, SZ char_size)
+{
+    /* An invalid byte decodes as a single one. */
+    return char_size > 1  &&  !ISUNICODEWHITESPACE_(codepoint)
+        && !md_is_unicode_punct__(codepoint)  &&  !md_is_never_in_host(codepoint);
+}
+
+/* Whether the U+200C or U+200D at `off` is inside a word, as in Persian and
+ * Indic hosts: between two non-ASCII characters of the host. */
+static bool
+md_is_host_joiner(MD_CTX* ctx, OFF off, OFF end, SZ char_size)
+{
+    OFF next = off + char_size;
+    unsigned codepoint;
+
+    if(ISASCII(off-1)  ||  next >= end)
+        return false;
+    codepoint = md_decode_unicode(ctx->text, next, end, &char_size);
+    return codepoint != 0x200c  &&  codepoint != 0x200d  &&  md_is_non_ascii_host_char(codepoint, char_size);
 }
 
 /* mdparser local patch (GFM autolink boundaries; see vendor/VENDOR.md): with
@@ -4605,8 +4656,10 @@ md_analyze_permissive_autolink_segment(MD_CTX* ctx, OFF off, OFF end, OFF* p_end
     bool ascii_only = true;
     OFF component_beg = off;
     /* The dots after which an ASCII host is complete: one in "a.io", but two
-     * in "www.a.io", since "www.a" goes on in "www.a.\u4e2d\u56fd". */
-    int n_host_dots = (unicode  &&  end - off >= 4  &&  md_ascii_case_eq(STR(off), _T("www."), 4)) ? 3 : 2;
+     * in "www.a.io", since "www.a" goes on in "www.a.\u4e2d\u56fd". The scan of
+     * a WWW autolink starts after its "www.". */
+    int n_host_dots = (unicode  &&  CH(off-1) == _T('/')  &&  end - off >= 4  &&
+                       md_ascii_case_eq(STR(off), _T("www."), 4)) ? 3 : 2;
 
     if(word_extra == NULL)
         word_extra = _T("");
@@ -4626,9 +4679,8 @@ md_analyze_permissive_autolink_segment(MD_CTX* ctx, OFF off, OFF end, OFF* p_end
             SZ char_size;
             unsigned codepoint = md_decode_unicode(ctx->text, off, end, &char_size);
 
-            /* An invalid byte decodes as a single one. */
-            if(char_size == 1  ||  ISUNICODEWHITESPACE_(codepoint)  ||
-               md_is_unicode_punct__(codepoint)  ||  md_is_never_in_host(codepoint))
+            if(!md_is_non_ascii_host_char(codepoint, char_size)  ||
+               ((codepoint == 0x200c  ||  codepoint == 0x200d)  &&  !md_is_host_joiner(ctx, off, end, char_size)))
                 break;
             /* Text without a space can follow the full stop after a URL, or an
              * '_': "https://a.io.\u7136\u540e", "https://a.io_\u7136\u540e". */
