@@ -41,6 +41,7 @@
 #define MDA_SHARED_BLOCK_LITERAL_MAX 128
 #define MDA_MAX_TABLE_CELLS 65536
 #define MDA_SHARED_TEXT_MAX 24
+#define MDA_SHARED_PLAIN_BLOCK_MAX 128
 #define MDA_SHARED_ATTR_MIN 32
 #define MDA_SHARED_ATTR_MAX 256
 
@@ -127,6 +128,8 @@ typedef struct {
     mda_frame stack[MDPARSER_MAX_AST_DEPTH];
     /* Initialized only for documents eligible for sharing. */
     mda_short_container short_block[32];
+    mda_short_container long_plain_block[32];
+    unsigned long_plain_probes, long_plain_hits;
     mda_short_container short_stateful_block[32];
     mda_short_literal_block short_literal_block[2][16];
     mda_short_link short_link[32];
@@ -532,13 +535,13 @@ static zend_always_inline bool mda_push(mda_ctx *c, zval *node)
 /* A container with one borrowed plain-text run and no materialized
  * children is identical to another with the same kind (including any
  * additional fields encoded in the caller's cache key). */
-static void mda_share_short_container(mda_ctx *c, mda_short_container *cache, int kind)
+static bool mda_share_short_container(mda_ctx *c, mda_short_container *cache, int kind, size_t max_len)
 {
     mda_frame *f = &c->stack[c->depth];
     size_t len = c->text_len;
     if (!c->share_text || f->children || c->textrun.s || !c->text_ptr
-        || len == 0 || len > MDA_SHARED_TEXT_MAX) {
-        return;
+        || len == 0 || len > max_len) {
+        return false;
     }
     const unsigned char *text = (const unsigned char *) c->text_ptr;
     size_t slot = (text[0] ^ (text[len / 2] * 3u) ^ text[len - 1] ^ len ^ ((unsigned)kind << 2)) & 31;
@@ -551,7 +554,7 @@ static void mda_share_short_container(mda_ctx *c, mda_short_container *cache, in
         ZVAL_ARR(&f->node, node);
         c->text_ptr = NULL;
         c->text_len = 0;
-        return;
+        return true;
     }
     mda_flush_textrun(c);
     zval *child = zend_hash_index_find(f->children, 0);
@@ -559,6 +562,32 @@ static void mda_share_short_container(mda_ctx *c, mda_short_container *cache, in
     entry->literal = Z_STR_P(literal);
     entry->node = Z_ARRVAL(f->node);
     entry->kind = kind;
+    return false;
+}
+
+/* Keep the longer plain-block cache separate from the short one. Stop
+ * probing unique prose after a small sample; no existing short entry is
+ * displaced by the longer labels. */
+static zend_always_inline void mda_share_plain_block(mda_ctx *c, int kind)
+{
+    if (c->text_len <= MDA_SHARED_TEXT_MAX) {
+        mda_share_short_container(c, c->short_block, kind, MDA_SHARED_TEXT_MAX);
+        return;
+    }
+    mda_frame *f = &c->stack[c->depth];
+    if (!c->share_text || f->children || c->textrun.s || !c->text_ptr
+        || c->text_len > MDA_SHARED_PLAIN_BLOCK_MAX
+        || (c->long_plain_probes >= 64 && c->long_plain_hits < 2)) {
+        return;
+    }
+    if (c->long_plain_probes < 64) {
+        c->long_plain_probes++;
+        if (mda_share_short_container(c, c->long_plain_block, kind, MDA_SHARED_PLAIN_BLOCK_MAX)) {
+            c->long_plain_hits++;
+        }
+    } else {
+        mda_share_short_container(c, c->long_plain_block, kind, MDA_SHARED_PLAIN_BLOCK_MAX);
+    }
 }
 
 /* Simple links, images and wikilinks differ by kind, decoded URL/title and
@@ -913,22 +942,22 @@ static int mda_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
         case MD_BLOCK_FOOTNOTE_DEF_SECTION: return 0;
         case MD_BLOCK_TH:
         case MD_BLOCK_TD:
-            mda_share_short_container(c, c->short_cell, 0);
+            mda_share_short_container(c, c->short_cell, 0, MDA_SHARED_TEXT_MAX);
             return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
         case MD_BLOCK_P:
-            mda_share_short_container(c, c->short_block, type);
+            mda_share_plain_block(c, type);
             return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
         case MD_BLOCK_LI: {
             /* The checked field distinguishes task variants from ordinary
              * items. Use the constructed node, not closer task metadata. */
             HashTable *node = Z_ARRVAL_P(mda_top(c));
             if (zend_hash_num_elements(node) == 1) {
-                mda_share_short_container(c, c->short_block, type);
+                mda_share_plain_block(c, type);
             } else {
                 zval *checked = zend_hash_find(node, mda_key_checked);
                 if (checked != NULL) {
                     mda_share_short_container(c, c->short_stateful_block,
-                        Z_TYPE_P(checked) == IS_TRUE ? 1 : 0);
+                        Z_TYPE_P(checked) == IS_TRUE ? 1 : 0, MDA_SHARED_TEXT_MAX);
                 }
             }
             return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
@@ -936,7 +965,7 @@ static int mda_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
         case MD_BLOCK_H:
             /* Levels 1..6 use kinds 2..7, disjoint from task states 0..1. */
             mda_share_short_container(c, c->short_stateful_block,
-                1 + (int)((MD_BLOCK_H_DETAIL *)detail)->level);
+                1 + (int)((MD_BLOCK_H_DETAIL *)detail)->level, MDA_SHARED_TEXT_MAX);
             return mdparser_md4c_cb_status(mda_pop(c) ? 0 : 1);
         case MD_BLOCK_CODE:
         case MD_BLOCK_HTML:
@@ -1030,7 +1059,7 @@ static int mda_leave_span(MD_SPANTYPE type, void *detail, void *userdata)
         case MD_SPAN_SPOILER:
         case MD_SPAN_LATEXMATH:
         case MD_SPAN_LATEXMATH_DISPLAY:
-            mda_share_short_container(c, c->short_span, type);
+            mda_share_short_container(c, c->short_span, type, MDA_SHARED_TEXT_MAX);
             break;
         default:
             break;
@@ -1098,6 +1127,8 @@ void mdparser_md4c_render_ast(const char *src, size_t len, unsigned parser_flags
     c.share_links = c.share_text;
     if (c.share_text) {
         memset(c.short_block, 0, sizeof(c.short_block));
+        memset(c.long_plain_block, 0, sizeof(c.long_plain_block));
+        c.long_plain_probes = c.long_plain_hits = 0;
         memset(c.short_stateful_block, 0, sizeof(c.short_stateful_block));
         memset(c.short_literal_block, 0, sizeof(c.short_literal_block));
         memset(c.short_link, 0, sizeof(c.short_link));

@@ -23,6 +23,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- For input of at least 1 KiB, `toAst()` also reuses ordinary tight list
+  items and paragraphs containing a single borrowed plain-text run of 25–128
+  bytes. The separate cache stops probing after 64 eligible blocks if it
+  finds fewer than two hits. Generated 800-block shipment-status lists and
+  paragraphs used 25,824 instead of 853,504 bytes and 25,448 instead of
+  852,912 bytes of incremental peak PHP memory (97.0% less each, PHP 8.4.28,
+  AMD EPYC 9V74 Linux x86-64). A half-unique list used 46.0% less; unique
+  and out-of-range controls used unchanged memory. AST values and independent
+  edits are unchanged.
+
 - For input of at least 1 KiB, `toAst()` reuses simple link, image and wikilink nodes with equal decoded destinations/titles shorter than 32 bytes and a single borrowed plain-text run of 1–24 bytes. Sharing stops if the first 64 eligible nodes produce fewer than two hits. A generated 600-shipment dispatch report with repeated tracking-guide links, status icons and warehouse wiki links used 1,771,520 instead of 3,487,224 bytes of incremental peak PHP memory (49.2% less; PHP 8.4.28, Linux x86-64). Unique-destination controls used unchanged memory; AST values and copy-on-write semantics are unchanged.
 - For input of at least 1 KiB, `toAst()` reuses heading nodes with the same level and simple task-item nodes with the same checked state when each has a single borrowed plain-text run of 1–24 bytes and no materialized children. A generated 600-shipment dispatch checklist used 1,041,488 instead of 2,495,624 bytes of incremental peak PHP memory (58.3% less); a 600-section warehouse report with repeated headings used 1,750,344 instead of 3,158,808 bytes (44.6% less), on PHP 8.4.28, AMD EPYC 9V74 Linux x86-64. Unique-label controls used unchanged memory. AST values and copy-on-write semantics are unchanged.
 - For inputs of at least 1 KiB, `toAst()` reuses completed raw HTML and code block nodes with identical normalized literals of at most 128 bytes (code blocks also require identical decoded info strings shorter than 32 bytes). A generated 600-shipment dispatch handoff report with repeated command blocks and HTML comments used 643,688 instead of 1,199,152 bytes of incremental peak PHP memory (46.3% less), on PHP 8.4.28, AMD EPYC 9V74 Linux x86-64. Unique-block controls used unchanged memory and AST values and copy-on-write semantics are unchanged.
