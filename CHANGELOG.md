@@ -23,6 +23,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- The shared entity decoder matches the six complete, case-sensitive named
+  references `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;` and `&nbsp;`
+  directly in `toHtml()`, `toInlineHtml()`, `toAst()` and `toXml()`.
+  Other names and numeric references keep their existing paths. Rendering
+  512 generated shipment paragraphs containing a mixture of named entities
+  used 20.0% less CPU; 512 generated escaped part-status paragraphs used
+  39.7% less for HTML, 31.8% for AST and 35.5% for XML (median paired
+  reductions across nine alternating pinned process pairs of 800 renders,
+  PHP 8.4.28, AMD EPYC 9V74 Linux x86-64). Rare-name, numeric and plain-text
+  controls were noisy; output and incremental peak PHP memory were unchanged.
 - For input of at least 1 KiB, `toAst()` also reuses ordinary tight list
   items and paragraphs containing a single borrowed plain-text run of 25–128
   bytes. The separate cache stops probing after 64 eligible blocks if it
