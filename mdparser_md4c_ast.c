@@ -488,11 +488,16 @@ static void mda_collect_literal(mda_ctx *c, const char *text, size_t size)
 
 /* Store an MD_ATTRIBUTE (destination/title/info) under `key`, entity-decoded.
  * The AST contract exposes decoded URLs/titles (see docs/ast.md), so resolve
- * md4c's typed substrings rather than storing the raw &amp;-encoded bytes. */
-static void mda_add_attr(mda_ctx *c, zval *node, zend_string *key, const MD_ATTRIBUTE *a)
+ * md4c's typed substrings rather than storing the raw &amp;-encoded bytes.
+ * On queued OOM the caller discards the partially constructed node. */
+static bool mda_add_attr(mda_ctx *c, zval *node, zend_string *key, const MD_ATTRIBUTE *a)
 {
     mdparser_md4c_attr_view value;
     mdparser_md4c_attr_view_init(&value, a);
+    if (UNEXPECTED(mdparser_md4c_oom_pending())) {
+        mdparser_md4c_attr_view_destroy(&value);
+        return false;
+    }
     size_t len = value.size;
     if (c->share_text && len >= MDA_SHARED_ATTR_MIN && len <= MDA_SHARED_ATTR_MAX) {
         const unsigned char *text = (const unsigned char *) value.text;
@@ -509,6 +514,7 @@ static void mda_add_attr(mda_ctx *c, zval *node, zend_string *key, const MD_ATTR
         mda_kstrl(node, key, value.text, len);
     }
     mdparser_md4c_attr_view_destroy(&value);
+    return !mdparser_md4c_oom_pending();
 }
 
 /* Push a freshly-created container node. Returns false on depth overflow. */
@@ -857,7 +863,7 @@ static int mda_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
         case MD_BLOCK_CODE: {
             MD_BLOCK_CODE_DETAIL *d = detail;
             mda_new_node(&n, MDA_T_code_block);
-            mda_add_attr(c, &n, mda_key_info, &d->info);
+            if (UNEXPECTED(!mda_add_attr(c, &n, mda_key_info, &d->info))) goto oom;
             c->collecting = true;
             c->lit_ptr = NULL;
             c->lit_len = 0;
@@ -928,8 +934,8 @@ static int mda_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
         case MD_BLOCK_FOOTNOTE_DEF_SECTION: return 0;  /* structural */
         case MD_BLOCK_ADMONITION:
             mda_new_node(&n, MDA_T_admonition);
-            mda_add_attr(c, &n, mda_key_admonition_type,
-                &((MD_BLOCK_ADMONITION_DETAIL *)detail)->type);
+            if (UNEXPECTED(!mda_add_attr(c, &n, mda_key_admonition_type,
+                &((MD_BLOCK_ADMONITION_DETAIL *)detail)->type))) goto oom;
             break;
         default:
             mda_new_node(&n, MDA_T_unknown);
@@ -937,6 +943,9 @@ static int mda_enter_block(MD_BLOCKTYPE type, void *detail, void *userdata)
     }
     if (UNEXPECTED(!mda_push_ex(c, &n, table_aligns))) return 1;
     return mdparser_md4c_cb_status(0);
+oom:
+    zval_ptr_dtor(&n);
+    return MDPARSER_MD4C_OOM_STATUS;
 }
 
 static int mda_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
@@ -994,15 +1003,15 @@ static int mda_enter_span(MD_SPANTYPE type, void *detail, void *userdata)
         case MD_SPAN_A: {
             MD_SPAN_A_DETAIL *d = detail;
             mda_new_node(&n, MDA_T_link);
-            mda_add_attr(c, &n, mda_key_url, &d->href);
-            mda_add_attr(c, &n, mda_key_title, &d->title);
+            if (UNEXPECTED(!mda_add_attr(c, &n, mda_key_url, &d->href))) goto oom;
+            if (UNEXPECTED(!mda_add_attr(c, &n, mda_key_title, &d->title))) goto oom;
             break;
         }
         case MD_SPAN_IMG: {
             MD_SPAN_IMG_DETAIL *d = detail;
             mda_new_node(&n, MDA_T_image);
-            mda_add_attr(c, &n, mda_key_url, &d->src);
-            mda_add_attr(c, &n, mda_key_title, &d->title);
+            if (UNEXPECTED(!mda_add_attr(c, &n, mda_key_url, &d->src))) goto oom;
+            if (UNEXPECTED(!mda_add_attr(c, &n, mda_key_title, &d->title))) goto oom;
             break;
         }
         case MD_SPAN_CODE:
@@ -1026,7 +1035,7 @@ static int mda_enter_span(MD_SPANTYPE type, void *detail, void *userdata)
         case MD_SPAN_WIKILINK: {
             MD_SPAN_WIKILINK_DETAIL *d = detail;
             mda_new_node(&n, MDA_T_wikilink);
-            mda_add_attr(c, &n, mda_key_url, &d->target);
+            if (UNEXPECTED(!mda_add_attr(c, &n, mda_key_url, &d->target))) goto oom;
             break;
         }
         case MD_SPAN_FOOTNOTE_REF: {
@@ -1039,6 +1048,9 @@ static int mda_enter_span(MD_SPANTYPE type, void *detail, void *userdata)
     }
     if (UNEXPECTED(!mda_push(c, &n))) return 1;
     return mdparser_md4c_cb_status(0);
+oom:
+    zval_ptr_dtor(&n);
+    return MDPARSER_MD4C_OOM_STATUS;
 }
 
 static int mda_leave_span(MD_SPANTYPE type, void *detail, void *userdata)

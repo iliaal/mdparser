@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- AST link and image destinations and titles, fenced-code info, wiki-link
+  targets and admonition types now stop on a deferred memory-limit error
+  during attribute decoding or storage instead of allocating another copy
+  or materializing preceding text. Incomplete nodes are released before
+  returning to PHP, preserving shutdown handlers.
 - When PHP defers a memory-limit error, inline raw HTML NUL replacement now
   stops allocating and releases the incomplete AST literal instead of
   continuing to the engine's hard limit and skipping shutdown handlers.
