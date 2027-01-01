@@ -14,20 +14,6 @@ foreach (file('/proc/self/maps', FILE_IGNORE_NEW_LINES) as $mapping) {
     }
 }
 if ($module === null) die('skip mdparser is not loaded as a shared module');
-$env = getenv();
-$env['USE_ZEND_ALLOC'] = '0';
-$env['USE_TRACKED_ALLOC'] = '1';
-$process = proc_open([PHP_BINARY, '-n', '-d', 'memory_hard_limit_percent=110', '-r',
-    'echo ini_get("memory_hard_limit_percent") === "110" && memory_get_usage(true) > 0'
-    . ' ? "supported" : "unsupported";'],
-    [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
-$out = stream_get_contents($pipes[1]);
-stream_get_contents($pipes[2]);
-fclose($pipes[1]);
-fclose($pipes[2]);
-if (proc_close($process) !== 0 || $out !== 'supported') {
-    die('skip requires tracked allocator with deferred memory-limit errors');
-}
 ?>
 --FILE--
 <?php
@@ -41,6 +27,21 @@ foreach (file('/proc/self/maps', FILE_IGNORE_NEW_LINES) as $mapping) {
 $env = getenv();
 $env['USE_ZEND_ALLOC'] = '0';
 $env['USE_TRACKED_ALLOC'] = '1';
+
+$process = proc_open([PHP_BINARY, '-n', '-d', 'memory_hard_limit_percent=110', '-r',
+    '$limit = ini_get("memory_hard_limit_percent");'
+    . ' echo $limit === false ? "unsupported"'
+    . ' : ($limit === "110" && memory_get_usage(true) > 0 ? "supported" : "broken");'],
+    [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+$out = stream_get_contents($pipes[1]);
+$err = stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+$rc = proc_close($process);
+if ($rc !== 0 || !in_array($out, ['supported', 'unsupported'], true)) {
+    die("FAIL: allocator capability probe (rc=$rc)\n$out$err\n");
+}
+$supported = $out === 'supported';
 
 /* The tracked allocator measures actual allocations rather than 2 MiB
  * heap chunks. The decoded NUL expansion queues an OOM before the AST
@@ -97,13 +98,22 @@ function runChild(string $module, array $env, string $child, string $kind, bool 
     return [proc_close($process), $stdout, $stderr];
 }
 
-foreach (['link destination', 'link title', 'image destination', 'image title',
-          'fence info', 'plain title'] as $kind) {
+$kinds = ['link destination', 'link title', 'image destination', 'image title',
+          'fence info', 'plain title'];
+foreach ($kinds as $kind) {
     [$rc, $out, $err] = runChild($module, $env, $child, $kind, false);
     echo $rc === 0 && $out === "render-ready\nmatched\n"
         ? "OK: $kind control\n"
         : "FAIL: $kind control (rc=$rc)\n$out$err\n";
+}
 
+/* On older engines the deferred path cannot run, but the unrestricted
+ * controls above still exercise the actual attribute layouts. */
+if (!$supported) {
+    echo "Not applicable: engine predates deferred memory-limit errors\n";
+    return;
+}
+foreach ($kinds as $kind) {
     [$rc, $out, $err] = runChild($module, $env, $child, $kind, true);
     $ok = $rc === 255 && str_contains($out, "render-ready\n")
         && str_contains($out . $err, 'Allowed memory size')
@@ -111,16 +121,16 @@ foreach (['link destination', 'link title', 'image destination', 'image title',
     echo $ok ? "OK: $kind OOM\n" : "FAIL: $kind OOM (rc=$rc)\n$out$err\n";
 }
 ?>
---EXPECT--
+--EXPECTREGEX--
 OK: link destination control
-OK: link destination OOM
 OK: link title control
-OK: link title OOM
 OK: image destination control
-OK: image destination OOM
 OK: image title control
-OK: image title OOM
 OK: fence info control
-OK: fence info OOM
 OK: plain title control
-OK: plain title OOM
+(?:OK: link destination OOM
+OK: link title OOM
+OK: image destination OOM
+OK: image title OOM
+OK: fence info OOM
+OK: plain title OOM|Not applicable: engine predates deferred memory-limit errors)
