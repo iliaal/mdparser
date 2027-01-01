@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When PHP defers a memory-limit error, inline raw HTML NUL replacement now
+  stops allocating and releases the incomplete AST literal instead of
+  continuing to the engine's hard limit and skipping shutdown handlers.
 - A bare URL, `www.` address or email in link text or an image description stays text: `[see https://a.io now](/u)` renders one `<a>`, not one inside the other. `toAst()` and `toXml()` no longer report a link node there.
 - With `autolink`, a bare `http://`, `https://` or `ftp://` URL is linked right after punctuation, a digit or a non-ASCII character too, as on GitHub: `"https://a.io"`, `ref:https://a.io`, `见https://a.io`. After an ASCII letter or a `>` in text it stays text.
 - With `autolink`, a bare URL or `www.` address with non-ASCII letters in its host is linked, as on GitHub: `https://münchen.de`, `https://例え.jp/a`. For `https://www.österreich.at`, only `https://www` was linked before. Letters right after a host join it, as on GitHub: `https://a.io见`. After a full stop they stay out of a host such as `a.io`, as before: `https://a.io.然后`, `www.www.com.然后`. Invisible characters, superscripts, fractions and the parts of a keycap emoji such as 1️⃣ are never part of a host: `https://a.io` right before one stays text, as before. A zero-width joiner or non-joiner is, between two non-ASCII letters.
