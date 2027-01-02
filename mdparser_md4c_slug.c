@@ -263,6 +263,11 @@ const char *mdm_slug_unique_str(mdm_slugs *s, const char *base, size_t base_len,
     char stack_cand[256];
     char *cand = (base_len + 24 <= sizeof(stack_cand))
         ? stack_cand : emalloc(base_len + 24);
+    if (UNEXPECTED(mdparser_md4c_oom_pending())) {
+        if (cand != stack_cand) efree(cand);
+        *out_len = 0;
+        return "";
+    }
     memcpy(cand, base, base_len);
     cand[base_len] = '-';
     for (zend_long n = start; n <= 100000; n++) {
