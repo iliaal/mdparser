@@ -34,6 +34,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- With `unsafe: true` and `tagfilter: true`, the HTML renderer dispatches
+  raw tag names by their first ASCII letter instead of checking all nine
+  blocked names. Rendering a generated 512-row shipment status report
+  containing raw HTML details, summaries, links and status spans used
+  44.3% less CPU; 512 generated one-row HTML tables with similarly prefixed tags
+  used 38.3% less (median paired reductions across seven alternating
+  pinned process pairs, PHP 8.4.28 on Linux x86-64). Inline-heavy
+  Markdown and unfiltered/safe/plain controls showed no reliable gain.
+  All blocked-name and terminator behavior, rendered bytes and peak
+  PHP memory are unchanged.
 - The shared entity decoder matches the six complete, case-sensitive named
   references `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;` and `&nbsp;`
   directly in `toHtml()`, `toInlineHtml()`, `toAst()` and `toXml()`.
