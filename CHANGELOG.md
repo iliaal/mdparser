@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Heading anchors now stop on a deferred memory-limit error during slug
+  expansion or duplicate-suffix allocation, freeing incomplete heading
+  buffers and preserving PHP shutdown handlers.
 - AST link and image destinations and titles, fenced-code info, wiki-link
   targets and admonition types now stop on a deferred memory-limit error
   during attribute decoding or storage instead of allocating another copy

@@ -1275,6 +1275,10 @@ static int render_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
                 mdm_slugify_into(&r->slug_buf,
                     r->heading_text.s ? ZSTR_VAL(r->heading_text.s) : "",
                     r->heading_text.s ? ZSTR_LEN(r->heading_text.s) : 0);
+                /* Slugification can expand invalid bytes and queue OOM.
+                 * The outer renderer owns all heading buffers and the tree. */
+                if (UNEXPECTED(mdparser_md4c_oom_pending()))
+                    return MDPARSER_MD4C_OOM_STATUS;
                 /* Free large heading buffers immediately so peak memory stays
                  * bounded by main rather than main + last heading. */
                 if (r->heading_text.a > 4096) smart_str_free(&r->heading_text);
@@ -1285,19 +1289,28 @@ static int render_leave_block(MD_BLOCKTYPE type, void *detail, void *userdata)
                     r->slug_buf.s ? ZSTR_VAL(r->slug_buf.s) : "",
                     r->slug_buf.s ? ZSTR_LEN(r->slug_buf.s) : 0,
                     &slug_len);
+                if (UNEXPECTED(mdparser_md4c_oom_pending()))
+                    return MDPARSER_MD4C_OOM_STATUS;
                 if (r->slug_buf.a > 4096) smart_str_free(&r->slug_buf);
                 else if (r->slug_buf.s) ZSTR_LEN(r->slug_buf.s) = 0;
 
                 if (slug_len > 0) {
                     mdm_emit_heading_open_id(r, r->heading_level);
+                    if (UNEXPECTED(mdparser_md4c_oom_pending()))
+                        return MDPARSER_MD4C_OOM_STATUS;
                     mdm_escape_html(r, slug, slug_len);
+                    if (UNEXPECTED(mdparser_md4c_oom_pending()))
+                        return MDPARSER_MD4C_OOM_STATUS;
                     OUT_LIT(r, "\">");
                 } else {
                     mdm_emit_heading_open(r, r->heading_level);
                 }
-                if (!mdparser_md4c_oom_pending()
-                    && r->heading_html.s && ZSTR_LEN(r->heading_html.s) > 0) {
+                if (UNEXPECTED(mdparser_md4c_oom_pending()))
+                    return MDPARSER_MD4C_OOM_STATUS;
+                if (r->heading_html.s && ZSTR_LEN(r->heading_html.s) > 0) {
                     out_append(r, ZSTR_VAL(r->heading_html.s), ZSTR_LEN(r->heading_html.s));
+                    if (UNEXPECTED(mdparser_md4c_oom_pending()))
+                        return MDPARSER_MD4C_OOM_STATUS;
                 }
                 if (r->heading_html.a > 4096) smart_str_free(&r->heading_html);
                 else if (r->heading_html.s) ZSTR_LEN(r->heading_html.s) = 0;
