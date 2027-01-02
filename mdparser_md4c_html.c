@@ -593,32 +593,32 @@ static int mdm_ascii_ncasecmp(const char *a, const char *b, size_t n)
  * is one of the GFM-dangerous set, leaving everything else verbatim.
  * =================================================================== */
 
+static zend_always_inline bool mdm_tagfilter_match(const char *p,
+    size_t avail, const char *tag, size_t len)
+{
+    if (avail < len || mdm_ascii_ncasecmp(p, tag, len) != 0) return false;
+    /* Must be followed by a tag-name terminator. */
+    char d = (avail > len) ? p[len] : '>';
+    return d == ' ' || d == '\t' || d == '\n' || d == '\r' || d == '\f'
+        || d == '>' || d == '/';
+}
+
 static bool mdm_tagfilter_blocked(const char *p, size_t avail)
 {
-    static const struct { const char *name; size_t len; } tags[] = {
-        { "title",     sizeof("title") - 1 },
-        { "textarea",  sizeof("textarea") - 1 },
-        { "style",     sizeof("style") - 1 },
-        { "xmp",       sizeof("xmp") - 1 },
-        { "iframe",    sizeof("iframe") - 1 },
-        { "noembed",   sizeof("noembed") - 1 },
-        { "noframes",  sizeof("noframes") - 1 },
-        { "script",    sizeof("script") - 1 },
-        { "plaintext", sizeof("plaintext") - 1 },
-    };
     if (avail < 3) return false;
-    /* p points just past '<' (and past '/' for a close tag). */
-    for (size_t k = 0; k < sizeof(tags) / sizeof(tags[0]); k++) {
-        size_t tl = tags[k].len;
-        if (avail < tl) continue;
-        if (mdm_ascii_ncasecmp(p, tags[k].name, tl) != 0) continue;
-        /* Must be followed by a tag-name terminator. */
-        char d = (avail > tl) ? p[tl] : '>';
-        if (d == ' ' || d == '\t' || d == '\n' || d == '\r' || d == '\f'
-            || d == '>' || d == '/')
-            return true;
+    /* p points just past '<' (and past '/' for a close tag). Only compare
+     * the one or two blocked names beginning with this ASCII letter. */
+    #define TAG_IS(lit) mdm_tagfilter_match(p, avail, lit, sizeof(lit) - 1)
+    switch ((unsigned char)p[0] | 0x20) {
+        case 't': return TAG_IS("title") || TAG_IS("textarea");
+        case 's': return TAG_IS("style") || TAG_IS("script");
+        case 'n': return TAG_IS("noembed") || TAG_IS("noframes");
+        case 'x': return TAG_IS("xmp");
+        case 'i': return TAG_IS("iframe");
+        case 'p': return TAG_IS("plaintext");
+        default: return false;
     }
-    return false;
+    #undef TAG_IS
 }
 
 static void render_raw_html_unsafe(mdm_ctx *r, const char *text, size_t size)
